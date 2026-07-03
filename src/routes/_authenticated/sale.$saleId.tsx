@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { qtl, fmtDate, inr } from "@/lib/format";
+import { qtl, fmtDate, fmtDateTime, inr } from "@/lib/format";
 
 export const Route = createFileRoute("/_authenticated/sale/$saleId")({
   component: SaleDetail,
@@ -18,7 +18,7 @@ function SaleDetail() {
   const { saleId } = Route.useParams();
   const { data: s, isLoading } = useQuery({
     queryKey: ["sale", saleId],
-    queryFn: async () => (await supabase.from("sales").select("*, customers(name), govt_agencies(name), paddy_batches(id, batch_number, owner_name, variety)").eq("id", saleId).maybeSingle()).data,
+    queryFn: async () => (await supabase.from("sales").select("*, parties(name), customers(name), govt_agencies(name), paddy_batches(id, batch_number, owner_name, variety)").eq("id", saleId).maybeSingle()).data,
   });
 
   if (isLoading) return <div className="max-w-3xl mx-auto p-6 text-sm text-muted-foreground">Loading…</div>;
@@ -29,7 +29,7 @@ function SaleDetail() {
     </div>
   );
 
-  const party = (s as any).customers?.name || (s as any).govt_agencies?.name || "—";
+  const party = (s as any).parties?.name || (s as any).customers?.name || (s as any).govt_agencies?.name || "—";
 
   return (
     <div className="max-w-3xl mx-auto">
@@ -57,7 +57,7 @@ function SaleDetail() {
           <Row k="Batch owner" v={(s as any).paddy_batches?.owner_name || "—"} />
           <Row k="Variety" v={(s as any).paddy_batches?.variety || "—"} />
           <Row k="Recorded by" v={<span className="font-mono text-xs">{(s as any).profiles?.email || "—"}</span>} />
-          <Row k="Recorded at" v={<span className="text-xs">{new Date((s as any).created_at).toLocaleString("en-IN")}</span>} />
+          <Row k="Recorded at" v={<span className="text-xs">{fmtDateTime((s as any).created_at)}</span>} />
         </Card>
       </div>
     </div>

@@ -18,71 +18,38 @@ function validateCreateInput(input: CreateInput) {
   return { ...input, email };
 }
 
-// Note: These functions now use the client-side Supabase API
-// Server-side admin functionality requires a backend
 export async function ownerCreateUser(input: CreateInput) {
-  try {
-    const validated = validateCreateInput(input);
-    
-    // For client-only app, we use Supabase REST API directly
-    // In production, these operations should go through a backend
-    const response = await fetch(
-      `${import.meta.env.VITE_SUPABASE_URL}/auth/v1/admin/users`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
-        },
-        body: JSON.stringify({
-          email: validated.email,
-          password: validated.password,
-          email_confirm: true,
-          user_metadata: { 
-            full_name: validated.full_name, 
-            requested_role: validated.role === "owner" ? null : validated.role 
-          },
-        }),
-      }
-    );
+  const validated = validateCreateInput(input);
+  const response = await fetch("/api/admin/users", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: validated.email,
+      password: validated.password,
+      full_name: validated.full_name,
+      role: validated.role,
+    }),
+  });
 
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.message || 'Failed to create user');
-    }
-
-    const created = await response.json();
-    return { id: created.id, email: created.email };
-  } catch (error) {
-    console.error('Error creating user:', error);
-    throw error;
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.error || body?.message || "Failed to create user");
   }
+
+  return await response.json();
 }
 
 export async function ownerDeleteUser(input: { user_id: string }) {
-  try {
-    if (!input?.user_id) throw new Error("user_id required");
-    
-    // For client-only app, deletion requires a backend with proper authentication
-    // This is a placeholder that would need backend implementation
-    const response = await fetch(
-      `${import.meta.env.VITE_SUPABASE_URL}/auth/v1/admin/users/${input.user_id}`,
-      {
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
-        },
-      }
-    );
+  if (!input?.user_id) throw new Error("user_id required");
 
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.message || 'Failed to delete user');
-    }
+  const response = await fetch(`/api/admin/users/${input.user_id}`, {
+    method: "DELETE",
+  });
 
-    return { ok: true };
-  } catch (error) {
-    console.error('Error deleting user:', error);
-    throw error;
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.error || body?.message || "Failed to delete user");
   }
+
+  return { ok: true };
 }

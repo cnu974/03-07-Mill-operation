@@ -6,8 +6,11 @@ import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { inr, fmtDate } from "@/lib/format";
+import { TableSortHeader } from "@/components/table-sort-header";
+import { inr, fmtDateTime } from "@/lib/format";
+import { sortByKey, SortDirection } from "@/lib/table-utils";
 
 export const Route = createFileRoute("/_authenticated/transactions")({
   head: () => ({ meta: [{ title: "Transactions — Rice Mill Ops" }] }),
@@ -23,21 +26,34 @@ function TransactionsPage() {
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ["all-txns"],
     queryFn: async (): Promise<Row[]> => {
-      const [coll, pay, exp] = await Promise.all([
-        supabase.from("collections").select("receipt_date, amount, payment_mode, reference, customers(name)"),
-        supabase.from("supplier_payments").select("payment_date, amount, payment_mode, reference, suppliers(name)"),
-        supabase.from("expenses").select("expense_date, amount, payment_mode, category, notes"),
+      const [coll, pay, exp, loans] = await Promise.all([
+        supabase.from("collections").select("receipt_date, created_at, amount, payment_mode, reference, customers(name)"),
+        supabase.from("supplier_payments").select("payment_date, created_at, amount, payment_mode, reference, suppliers(name)"),
+        supabase.from("expenses").select("expense_date, created_at, amount, payment_mode, category, notes, parties(name)"),
+        supabase.from("loans").select("loan_date, created_at, amount, payment_mode, party_type, party_id, party_name, parties(name), notes"),
       ]);
       const out: Row[] = [];
-      (coll.data ?? []).forEach((r: any) => out.push({ date: r.receipt_date, kind: "in", source: "Collection", party: r.customers?.name ?? "—", mode: r.payment_mode, reference: r.reference, amount: +r.amount }));
-      (pay.data ?? []).forEach((r: any) => out.push({ date: r.payment_date, kind: "out", source: "Supplier Payment", party: r.suppliers?.name ?? "—", mode: r.payment_mode, reference: r.reference, amount: +r.amount }));
-      (exp.data ?? []).forEach((r: any) => out.push({ date: r.expense_date, kind: "out", source: "Expense", party: String(r.category).replace(/_/g," "), mode: r.payment_mode, reference: r.notes, amount: +r.amount }));
+      (coll.data ?? []).forEach((r: any) => out.push({ date: r.created_at ?? r.receipt_date, kind: "in", source: "Collection", party: r.customers?.name ?? "—", mode: r.payment_mode, reference: r.reference, amount: +r.amount }));
+      (pay.data ?? []).forEach((r: any) => out.push({ date: r.created_at ?? r.payment_date, kind: "out", source: "Supplier Payment", party: r.suppliers?.name ?? "—", mode: r.payment_mode, reference: r.reference, amount: +r.amount }));
+      (exp.data ?? []).forEach((r: any) => out.push({ date: r.created_at ?? r.expense_date, kind: "out", source: "Expense", party: r.parties?.name ?? String(r.category).replace(/_/g," "), mode: r.payment_mode, reference: r.notes, amount: +r.amount }));
+      (loans.data ?? []).forEach((r: any) => out.push({ date: r.created_at ?? r.loan_date, kind: r.party_type === "borrower" ? "in" : "out", source: r.party_type === "borrower" ? "Loan Borrowed" : "Loan Lent", party: r.parties?.name ?? r.party_name, mode: r.payment_mode, reference: r.notes, amount: +r.amount }));
       out.sort((a, b) => (a.date < b.date ? 1 : -1));
       return out;
     },
   });
 
-  const filtered = filter === "all" ? rows : rows.filter((r) => r.mode === filter);
+  const [search, setSearch] = useState("");
+  const [sortKey, setSortKey] = useState<"date"|"amount"|"party"|"source"|"mode">("date");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
+
+  const baseFiltered = filter === "all" ? rows : rows.filter((r) => r.mode === filter);
+  const searched = search.trim() === "" ? baseFiltered : baseFiltered.filter((r) => {
+    const s = search.trim().toLowerCase();
+    return (r.party || "").toLowerCase().includes(s) || (r.source || "").toLowerCase().includes(s) || (r.reference || "").toLowerCase().includes(s) || (r.mode || "").toLowerCase().includes(s);
+  });
+
+  const sorted = sortByKey(searched, { key: sortKey, direction: sortDirection });
+  const filtered = sorted;
   const totalIn = filtered.filter(r => r.kind==="in").reduce((s,r)=>s+r.amount,0);
   const totalOut = filtered.filter(r => r.kind==="out").reduce((s,r)=>s+r.amount,0);
 
@@ -55,18 +71,37 @@ function TransactionsPage() {
         <Card className="p-4"><div className="text-xs text-muted-foreground">Money Out</div><div className="text-2xl font-mono tabular-nums text-destructive">{inr(totalOut)}</div></Card>
         <Card className="p-4"><div className="text-xs text-muted-foreground">Net</div><div className="text-2xl font-mono tabular-nums font-semibold">{inr(totalIn-totalOut)}</div></Card>
       </div>
-      <div className="flex gap-2 mb-3 flex-wrap">
+      <div className="flex gap-2 mb-3 flex-wrap items-center">
         {modes.map((m) => (
           <Button key={m} size="sm" variant={filter===m?"default":"outline"} onClick={()=>setFilter(m)} className="capitalize">{m}</Button>
         ))}
+        <div className="ml-2 flex items-center gap-2">
+          <Input placeholder="Search party / source / reference" value={search} onChange={(e) => setSearch((e.target as HTMLInputElement).value)} className="w-64" />
+          <Button size="sm" variant="outline" onClick={() => { setSearch(""); setFilter("all"); setSortKey("date"); setSortDirection("desc"); }}>Reset</Button>
+        </div>
         <Link to="/cashbook" className="ml-auto text-xs text-muted-foreground hover:text-foreground self-center">Cashbook →</Link>
         <Link to="/bankbook" className="text-xs text-muted-foreground hover:text-foreground self-center">Bankbook →</Link>
       </div>
       <Card>
         <Table>
           <TableHeader><TableRow>
-            <TableHead>Date</TableHead><TableHead>Source</TableHead><TableHead>Party / Category</TableHead>
-            <TableHead>Mode</TableHead><TableHead>Reference</TableHead>
+            <TableHead><TableSortHeader label="Date / Time" sortKey="date" currentSort={{ key: sortKey, direction: sortDirection }} onSort={(newKey) => {
+              if (sortKey === newKey) setSortDirection(sortDirection === "asc" ? "desc" : "asc");
+              else { setSortKey(newKey); setSortDirection("asc"); }
+            }} /></TableHead>
+            <TableHead><TableSortHeader label="Source" sortKey="source" currentSort={{ key: sortKey, direction: sortDirection }} onSort={(newKey) => {
+              if (sortKey === newKey) setSortDirection(sortDirection === "asc" ? "desc" : "asc");
+              else { setSortKey(newKey); setSortDirection("asc"); }
+            }} /></TableHead>
+            <TableHead><TableSortHeader label="Party / Category" sortKey="party" currentSort={{ key: sortKey, direction: sortDirection }} onSort={(newKey) => {
+              if (sortKey === newKey) setSortDirection(sortDirection === "asc" ? "desc" : "asc");
+              else { setSortKey(newKey); setSortDirection("asc"); }
+            }} /></TableHead>
+            <TableHead><TableSortHeader label="Mode" sortKey="mode" currentSort={{ key: sortKey, direction: sortDirection }} onSort={(newKey) => {
+              if (sortKey === newKey) setSortDirection(sortDirection === "asc" ? "desc" : "asc");
+              else { setSortKey(newKey); setSortDirection("asc"); }
+            }} /></TableHead>
+            <TableHead>Reference</TableHead>
             <TableHead className="text-right">In</TableHead><TableHead className="text-right">Out</TableHead>
             <TableHead className="text-right">Balance</TableHead>
           </TableRow></TableHeader>
@@ -75,7 +110,7 @@ function TransactionsPage() {
             {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-sm text-muted-foreground py-6">No transactions.</TableCell></TableRow>}
             {filtered.map((r, i) => (
               <TableRow key={i}>
-                <TableCell className="text-xs">{fmtDate(r.date)}</TableCell>
+                <TableCell className="text-xs">{fmtDateTime(r.date)}</TableCell>
                 <TableCell><Badge variant="secondary">{r.source}</Badge></TableCell>
                 <TableCell className="capitalize">{r.party}</TableCell>
                 <TableCell className="uppercase text-xs font-mono">{r.mode}</TableCell>

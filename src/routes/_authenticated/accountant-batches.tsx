@@ -14,6 +14,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { inr, fmtDate } from "@/lib/format";
+import { filterBySearch, sortByKey, SortDirection, paginate } from "@/lib/table-utils";
+import { TableSortHeader } from "@/components/table-sort-header";
+import { PaginationControls } from "@/components/pagination-controls";
 
 export const Route = createFileRoute("/_authenticated/accountant-batches")({
   head: () => ({ meta: [{ title: "Batch Payments — Rice Mill Ops" }] }),
@@ -21,6 +24,16 @@ export const Route = createFileRoute("/_authenticated/accountant-batches")({
 });
 
 function Page() {
+  const [paySearch, setPaySearch] = useState("");
+  const [paySortKey, setPaySortKey] = useState<string | null>(null);
+  const [paySortDirection, setPaySortDirection] = useState<SortDirection>(null);
+  const [payCurrentPage, setPayCurrentPage] = useState(1);
+  
+  const [recvSearch, setRecvSearch] = useState("");
+  const [recvSortKey, setRecvSortKey] = useState<string | null>(null);
+  const [recvSortDirection, setRecvSortDirection] = useState<SortDirection>(null);
+  const [recvCurrentPage, setRecvCurrentPage] = useState(1);
+  
   const { data: pay } = useQuery({
     queryKey: ["batch-payables"],
     queryFn: async () => ((await (supabase as any).from("batch_payables").select("*").order("procurement_date", { ascending: false })).data ?? []),
@@ -31,6 +44,53 @@ function Page() {
   });
 
   const onlyDue = (rows: any[]) => rows.filter((r) => Number(r.outstanding) > 0.01);
+  
+  // Payables filtering, sorting and pagination
+  const filteredPay = filterBySearch(pay ?? [], {
+    query: paySearch,
+    fields: ["batch_number", "owner_name", "supplier_name", "variety"]
+  });
+  const sortedPay = sortByKey(filteredPay, { key: paySortKey, direction: paySortDirection });
+  const pageSize = 10;
+  const { items: pagePay, total: totalPay, totalPages: totalPayPages } = paginate(sortedPay, payCurrentPage, pageSize);
+  
+  const handlePaySort = (newKey: string) => {
+    if (paySortKey === newKey) {
+      if (paySortDirection === "asc") {
+        setPaySortDirection("desc");
+      } else if (paySortDirection === "desc") {
+        setPaySortDirection(null);
+        setPaySortKey(null);
+      }
+    } else {
+      setPaySortKey(newKey);
+      setPaySortDirection("asc");
+    }
+    setPayCurrentPage(1);
+  };
+  
+  // Receivables filtering, sorting and pagination
+  const filteredRecv = filterBySearch(recv ?? [], {
+    query: recvSearch,
+    fields: ["batch_number", "owner_name", "customer_name", "variety"]
+  });
+  const sortedRecv = sortByKey(filteredRecv, { key: recvSortKey, direction: recvSortDirection });
+  const { items: pageRecv, total: totalRecv, totalPages: totalRecvPages } = paginate(sortedRecv, recvCurrentPage, pageSize);
+  
+  const handleRecvSort = (newKey: string) => {
+    if (recvSortKey === newKey) {
+      if (recvSortDirection === "asc") {
+        setRecvSortDirection("desc");
+      } else if (recvSortDirection === "desc") {
+        setRecvSortDirection(null);
+        setRecvSortKey(null);
+      }
+    } else {
+      setRecvSortKey(newKey);
+      setRecvSortDirection("asc");
+    }
+    setRecvCurrentPage(1);
+  };
 
   return (
     <div className="max-w-7xl mx-auto">
@@ -43,15 +103,86 @@ function Page() {
 
         <TabsContent value="payable">
           <Card>
+            <div className="p-4 border-b">
+              <Input 
+                placeholder="Search batch / owner / supplier / variety" 
+                value={paySearch} 
+                onChange={(e) => {
+                  setPaySearch(e.target.value);
+                  setPayCurrentPage(1);
+                }}
+              />
+            </div>
             <Table>
               <TableHeader><TableRow>
-                <TableHead>Batch</TableHead><TableHead>Owner</TableHead><TableHead>Supplier</TableHead>
-                <TableHead>Date</TableHead><TableHead className="text-right">Rate</TableHead>
-                <TableHead className="text-right">Total</TableHead><TableHead className="text-right">Paid</TableHead>
-                <TableHead className="text-right">Outstanding</TableHead><TableHead></TableHead>
+                <TableHead>
+                  <TableSortHeader 
+                    label="Batch" 
+                    sortKey="batch_number"
+                    currentSort={{ key: paySortKey, direction: paySortDirection }}
+                    onSort={handlePaySort}
+                  />
+                </TableHead>
+                <TableHead>
+                  <TableSortHeader 
+                    label="Owner" 
+                    sortKey="owner_name"
+                    currentSort={{ key: paySortKey, direction: paySortDirection }}
+                    onSort={handlePaySort}
+                  />
+                </TableHead>
+                <TableHead>
+                  <TableSortHeader 
+                    label="Supplier" 
+                    sortKey="supplier_name"
+                    currentSort={{ key: paySortKey, direction: paySortDirection }}
+                    onSort={handlePaySort}
+                  />
+                </TableHead>
+                <TableHead>
+                  <TableSortHeader 
+                    label="Date" 
+                    sortKey="procurement_date"
+                    currentSort={{ key: paySortKey, direction: paySortDirection }}
+                    onSort={handlePaySort}
+                  />
+                </TableHead>
+                <TableHead className="text-right">
+                  <TableSortHeader 
+                    label="Rate" 
+                    sortKey="purchase_rate"
+                    currentSort={{ key: paySortKey, direction: paySortDirection }}
+                    onSort={handlePaySort}
+                  />
+                </TableHead>
+                <TableHead className="text-right">
+                  <TableSortHeader 
+                    label="Total" 
+                    sortKey="total_amount"
+                    currentSort={{ key: paySortKey, direction: paySortDirection }}
+                    onSort={handlePaySort}
+                  />
+                </TableHead>
+                <TableHead className="text-right">
+                  <TableSortHeader 
+                    label="Paid" 
+                    sortKey="paid_amount"
+                    currentSort={{ key: paySortKey, direction: paySortDirection }}
+                    onSort={handlePaySort}
+                  />
+                </TableHead>
+                <TableHead className="text-right">
+                  <TableSortHeader 
+                    label="Outstanding" 
+                    sortKey="outstanding"
+                    currentSort={{ key: paySortKey, direction: paySortDirection }}
+                    onSort={handlePaySort}
+                  />
+                </TableHead>
+                <TableHead></TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {(pay ?? []).map((r: any) => (
+                {(pagePay ?? []).map((r: any) => (
                   <TableRow key={r.batch_id}>
                     <TableCell className="font-mono text-primary">{r.batch_number}</TableCell>
                     <TableCell>{r.owner_name}<div className="text-xs text-muted-foreground capitalize">{r.variety || "—"}</div></TableCell>
@@ -64,23 +195,95 @@ function Page() {
                     <TableCell className="text-right">{Number(r.outstanding) > 0.01 && <PayDialog mode="pay" row={r} />}</TableCell>
                   </TableRow>
                 ))}
-                {(!pay || pay.length === 0) && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-6 text-sm">No procurement entries yet. Ask procurement to record a batch purchase.</TableCell></TableRow>}
+                {(pagePay ?? []).length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-6 text-sm">No procurement entries found.</TableCell></TableRow>}
               </TableBody>
             </Table>
+            {totalPayPages > 1 && (
+              <PaginationControls
+                currentPage={payCurrentPage}
+                totalPages={totalPayPages}
+                total={totalPay}
+                itemsPerPage={pageSize}
+                onPageChange={setPayCurrentPage}
+              />
+            )}
           </Card>
         </TabsContent>
 
         <TabsContent value="receivable">
           <Card>
+            <div className="p-4 border-b">
+              <Input 
+                placeholder="Search batch / owner / customer / variety" 
+                value={recvSearch} 
+                onChange={(e) => {
+                  setRecvSearch(e.target.value);
+                  setRecvCurrentPage(1);
+                }}
+              />
+            </div>
             <Table>
               <TableHeader><TableRow>
-                <TableHead>Batch</TableHead><TableHead>Owner</TableHead><TableHead>Customer</TableHead>
-                <TableHead>Last Sale</TableHead>
-                <TableHead className="text-right">Sold</TableHead><TableHead className="text-right">Collected</TableHead>
-                <TableHead className="text-right">Outstanding</TableHead><TableHead></TableHead>
+                <TableHead>
+                  <TableSortHeader 
+                    label="Batch" 
+                    sortKey="batch_number"
+                    currentSort={{ key: recvSortKey, direction: recvSortDirection }}
+                    onSort={handleRecvSort}
+                  />
+                </TableHead>
+                <TableHead>
+                  <TableSortHeader 
+                    label="Owner" 
+                    sortKey="owner_name"
+                    currentSort={{ key: recvSortKey, direction: recvSortDirection }}
+                    onSort={handleRecvSort}
+                  />
+                </TableHead>
+                <TableHead>
+                  <TableSortHeader 
+                    label="Customer" 
+                    sortKey="customer_name"
+                    currentSort={{ key: recvSortKey, direction: recvSortDirection }}
+                    onSort={handleRecvSort}
+                  />
+                </TableHead>
+                <TableHead>
+                  <TableSortHeader 
+                    label="Last Sale" 
+                    sortKey="last_sale_date"
+                    currentSort={{ key: recvSortKey, direction: recvSortDirection }}
+                    onSort={handleRecvSort}
+                  />
+                </TableHead>
+                <TableHead className="text-right">
+                  <TableSortHeader 
+                    label="Sold" 
+                    sortKey="sold_amount"
+                    currentSort={{ key: recvSortKey, direction: recvSortDirection }}
+                    onSort={handleRecvSort}
+                  />
+                </TableHead>
+                <TableHead className="text-right">
+                  <TableSortHeader 
+                    label="Collected" 
+                    sortKey="collected_amount"
+                    currentSort={{ key: recvSortKey, direction: recvSortDirection }}
+                    onSort={handleRecvSort}
+                  />
+                </TableHead>
+                <TableHead className="text-right">
+                  <TableSortHeader 
+                    label="Outstanding" 
+                    sortKey="outstanding"
+                    currentSort={{ key: recvSortKey, direction: recvSortDirection }}
+                    onSort={handleRecvSort}
+                  />
+                </TableHead>
+                <TableHead></TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {(recv ?? []).map((r: any, i: number) => (
+                {(pageRecv ?? []).map((r: any, i: number) => (
                   <TableRow key={r.batch_id + "-" + (r.customer_id ?? i)}>
                     <TableCell className="font-mono text-primary">{r.batch_number}</TableCell>
                     <TableCell>{r.owner_name}<div className="text-xs text-muted-foreground">{r.variety || "—"}</div></TableCell>
@@ -92,9 +295,18 @@ function Page() {
                     <TableCell className="text-right">{Number(r.outstanding) > 0.01 && <PayDialog mode="receive" row={r} />}</TableCell>
                   </TableRow>
                 ))}
-                {(!recv || recv.length === 0) && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-6 text-sm">No batch-tagged sales yet. Ask sales to tag a batch when recording a sale.</TableCell></TableRow>}
+                {(pageRecv ?? []).length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-6 text-sm">No batch-tagged sales found.</TableCell></TableRow>}
               </TableBody>
             </Table>
+            {totalRecvPages > 1 && (
+              <PaginationControls
+                currentPage={recvCurrentPage}
+                totalPages={totalRecvPages}
+                total={totalRecv}
+                itemsPerPage={pageSize}
+                onPageChange={setRecvCurrentPage}
+              />
+            )}
           </Card>
         </TabsContent>
       </Tabs>

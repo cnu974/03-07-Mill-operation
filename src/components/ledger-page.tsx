@@ -1,10 +1,15 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { inr, fmtDate } from "@/lib/format";
+import { inr, fmtDateTime } from "@/lib/format";
+import { filterBySearch, sortByKey, SortDirection, paginate } from "@/lib/table-utils";
+import { TableSortHeader } from "@/components/table-sort-header";
+import { PaginationControls } from "@/components/pagination-controls";
 
 type Mode = "cash" | "bank" | "upi" | "cheque" | "credit";
 
@@ -19,43 +24,81 @@ type Row = {
 };
 
 export function LedgerPage({ title, description, modes }: { title: string; description: string; modes: Mode[] }) {
+  const [search, setSearch] = useState("");
+  const [sortKey, setSortKey] = useState<string | null>(null);
+  const [sortDirection, setSortDirection] = useState<SortDirection>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ["ledger", modes.join(",")],
     queryFn: async (): Promise<Row[]> => {
-      const [coll, pay, exp] = await Promise.all([
-        supabase.from("collections").select("receipt_date, amount, payment_mode, reference, customers(name)").in("payment_mode", modes as any),
-        supabase.from("supplier_payments").select("payment_date, amount, payment_mode, reference, suppliers(name)").in("payment_mode", modes as any),
-        supabase.from("expenses").select("expense_date, amount, payment_mode, category, notes").in("payment_mode", modes as any),
+      const [coll, pay, exp, loans] = await Promise.all([
+        supabase.from("collections").select("receipt_date, created_at, amount, payment_mode, reference, customers(name)").in("payment_mode", modes as any),
+        supabase.from("supplier_payments").select("payment_date, created_at, amount, payment_mode, reference, suppliers(name)").in("payment_mode", modes as any),
+        supabase.from("expenses").select("expense_date, created_at, amount, payment_mode, category, notes, parties(name)").in("payment_mode", modes as any),
+        supabase.from("loans").select("loan_date, created_at, amount, payment_mode, party_type, party_id, party_name, parties(name), notes").in("payment_mode", modes as any),
       ]);
       const out: Row[] = [];
       (coll.data ?? []).forEach((r: any) => out.push({
-        date: r.receipt_date, kind: "in", source: "Collection", party: r.customers?.name ?? "—",
+        date: r.created_at ?? r.receipt_date, kind: "in", source: "Collection", party: r.customers?.name ?? "—",
         mode: r.payment_mode, reference: r.reference, amount: Number(r.amount),
       }));
       (pay.data ?? []).forEach((r: any) => out.push({
-        date: r.payment_date, kind: "out", source: "Supplier Payment", party: r.suppliers?.name ?? "—",
+        date: r.created_at ?? r.payment_date, kind: "out", source: "Supplier Payment", party: r.suppliers?.name ?? "—",
         mode: r.payment_mode, reference: r.reference, amount: Number(r.amount),
       }));
       (exp.data ?? []).forEach((r: any) => out.push({
-        date: r.expense_date, kind: "out", source: "Expense", party: String(r.category).replace(/_/g, " "),
+        date: r.created_at ?? r.expense_date, kind: "out", source: "Expense", party: r.parties?.name ?? String(r.category).replace(/_/g, " "),
         mode: r.payment_mode, reference: r.notes, amount: Number(r.amount),
+      }));
+      (loans.data ?? []).forEach((r: any) => out.push({
+        date: r.created_at ?? r.loan_date, kind: r.party_type === "borrower" ? "in" : "out", source: r.party_type === "borrower" ? "Loan Borrowed" : "Loan Lent",
+        party: r.parties?.name ?? r.party_name, mode: r.payment_mode, reference: r.notes, amount: Number(r.amount),
       }));
       out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
       return out;
     },
   });
 
-  const totalIn = rows.filter((r) => r.kind === "in").reduce((s, r) => s + r.amount, 0);
-  const totalOut = rows.filter((r) => r.kind === "out").reduce((s, r) => s + r.amount, 0);
+  // Filter by search
+  const filteredRows = filterBySearch(rows, {
+    query: search,
+    fields: ["source", "party", "date", "reference", "mode"]
+  });
+  
+  // Sort the data
+  const sortedRows = sortByKey(filteredRows, { key: sortKey, direction: sortDirection });
+
+  const totalIn = sortedRows.filter((r) => r.kind === "in").reduce((s, r) => s + r.amount, 0);
+  const totalOut = sortedRows.filter((r) => r.kind === "out").reduce((s, r) => s + r.amount, 0);
   const balance = totalIn - totalOut;
 
+  // Pagination
+  const pageSize = 20;
+  const { items: pageItems, total, totalPages } = paginate(sortedRows, currentPage, pageSize);
+
   // Running balance oldest → newest
-  const sortedAsc = [...rows].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const sortedAsc = [...sortedRows].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   let run = 0;
   const running = new Map<number, number>();
   sortedAsc.forEach((r, i) => { run += r.kind === "in" ? r.amount : -r.amount; running.set(i, run); });
   const runningByRow = new Map<Row, number>();
   sortedAsc.forEach((r, i) => runningByRow.set(r, running.get(i)!));
+
+  const handleSort = (newKey: string) => {
+    if (sortKey === newKey) {
+      if (sortDirection === "asc") {
+        setSortDirection("desc");
+      } else if (sortDirection === "desc") {
+        setSortDirection(null);
+        setSortKey(null);
+      }
+    } else {
+      setSortKey(newKey);
+      setSortDirection("asc");
+    }
+    setCurrentPage(1);
+  };
 
   return (
     <div className="max-w-7xl mx-auto">
@@ -66,19 +109,68 @@ export function LedgerPage({ title, description, modes }: { title: string; descr
         <Card className="p-4"><div className="text-xs text-muted-foreground">Closing Balance</div><div className="text-2xl font-mono tabular-nums font-semibold">{inr(balance)}</div></Card>
       </div>
       <Card>
+        <div className="p-4 border-b">
+          <Input 
+            placeholder="Search source / party / date / reference / mode" 
+            value={search} 
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setCurrentPage(1);
+            }}
+          />
+        </div>
         <Table>
           <TableHeader><TableRow>
-            <TableHead>Date</TableHead><TableHead>Source</TableHead><TableHead>Party / Category</TableHead>
-            <TableHead>Mode</TableHead><TableHead>Reference</TableHead>
-            <TableHead className="text-right">In</TableHead><TableHead className="text-right">Out</TableHead>
+            <TableHead>
+              <TableSortHeader 
+                label="Date / Time" 
+                sortKey="date"
+                currentSort={{ key: sortKey, direction: sortDirection }}
+                onSort={handleSort}
+              />
+            </TableHead>
+            <TableHead>
+              <TableSortHeader 
+                label="Source" 
+                sortKey="source"
+                currentSort={{ key: sortKey, direction: sortDirection }}
+                onSort={handleSort}
+              />
+            </TableHead>
+            <TableHead>
+              <TableSortHeader 
+                label="Party / Category" 
+                sortKey="party"
+                currentSort={{ key: sortKey, direction: sortDirection }}
+                onSort={handleSort}
+              />
+            </TableHead>
+            <TableHead>
+              <TableSortHeader 
+                label="Mode" 
+                sortKey="mode"
+                currentSort={{ key: sortKey, direction: sortDirection }}
+                onSort={handleSort}
+              />
+            </TableHead>
+            <TableHead>
+              <TableSortHeader 
+                label="Reference" 
+                sortKey="reference"
+                currentSort={{ key: sortKey, direction: sortDirection }}
+                onSort={handleSort}
+              />
+            </TableHead>
+            <TableHead className="text-right">In</TableHead>
+            <TableHead className="text-right">Out</TableHead>
             <TableHead className="text-right">Balance</TableHead>
           </TableRow></TableHeader>
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={8} className="text-center text-sm text-muted-foreground py-6">Loading…</TableCell></TableRow>}
-            {!isLoading && rows.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-sm text-muted-foreground py-6">No transactions yet.</TableCell></TableRow>}
-            {rows.map((r, i) => (
+            {!isLoading && pageItems.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-sm text-muted-foreground py-6">No transactions yet.</TableCell></TableRow>}
+            {pageItems.map((r, i) => (
               <TableRow key={i}>
-                <TableCell className="text-xs">{fmtDate(r.date)}</TableCell>
+                <TableCell className="text-xs">{fmtDateTime(r.date)}</TableCell>
                 <TableCell><Badge variant="secondary">{r.source}</Badge></TableCell>
                 <TableCell className="capitalize">{r.party}</TableCell>
                 <TableCell className="uppercase text-xs font-mono">{r.mode}</TableCell>
@@ -90,6 +182,15 @@ export function LedgerPage({ title, description, modes }: { title: string; descr
             ))}
           </TableBody>
         </Table>
+        {totalPages > 1 && (
+          <PaginationControls
+            currentPage={currentPage}
+            totalPages={totalPages}
+            total={total}
+            itemsPerPage={pageSize}
+            onPageChange={setCurrentPage}
+          />
+        )}
       </Card>
     </div>
   );

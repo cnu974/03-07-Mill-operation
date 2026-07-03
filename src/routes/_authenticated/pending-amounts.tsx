@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { qtl, fmtDate } from "@/lib/format";
+import { qtl, fmtDate, fmtAmount } from "@/lib/format";
 
 export const Route = createFileRoute("/_authenticated/pending-amounts")({
   head: () => ({ meta: [{ title: "Pending Amounts — Rice Mill Ops" }] }),
@@ -52,7 +52,7 @@ function PendingAmounts() {
     queryFn: async () => {
       const { data } = await supabase
         .from("paddy_batches")
-        .select("*, procurements(id, purchase_rate, total_amount, payment_mode, supplier_id, suppliers(name))")
+        .select("*, paddy_intakes(truck_number, gross_weight_qtl, tare_weight_qtl, deduction_qtl), procurements(id, purchase_rate, total_amount, payment_mode, supplier_id, suppliers(name))")
         .eq("owner_type", "private")
         .order("created_at", { ascending: false });
       return (data ?? []).filter((b: any) => {
@@ -119,102 +119,221 @@ function PendingAmounts() {
 function BatchAmountRow({ batch }: { batch: any }) {
   const qc = useQueryClient();
   const existing = batch.procurements?.[0];
-  const [rate, setRate] = useState("");
-  const [amount, setAmount] = useState("");
+  // Check if procurement has amount recorded OR an auto-recorded supplier_payment exists
+  const { data: existingPay } = useQuery({
+    queryKey: ["procurement-payment", batch.id],
+    queryFn: async () => {
+      const ref = `Auto: procurement ${batch.batch_number}`;
+      // Check by reference OR by batch_id (some payment flows attach batch_id)
+      const cond = `reference.eq.${ref},batch_id.eq.${batch.id}`;
+      const { data } = await supabase.from("supplier_payments").select("id, amount, batch_id, reference").or(cond).limit(1).maybeSingle();
+      return data ?? null;
+    },
+  });
+
+  const paymentAlreadyRecorded = !!(
+    (existing && +existing.total_amount > 0 && (existing.payment_mode === "cash" || existing.payment_mode === "bank"))
+    || existingPay
+  );
+  const [rate, setRate] = useState(existing?.purchase_rate ? String(existing.purchase_rate) : "");
+  const [amount, setAmount] = useState(existing?.total_amount ? String(existing.total_amount) : "");
   const [paymentMode, setPaymentMode] = useState<"cash"|"bank"|"upi"|"cheque"|"credit">(existing?.payment_mode || "credit");
 
-  const { data: suppliers } = useQuery({
-    queryKey: ["suppliers"],
-    queryFn: async () => (await supabase.from("suppliers").select("*").order("name")).data ?? [],
-  });
-  const [supplierId, setSupplierId] = useState(existing?.supplier_id || "");
+  const supplierId = existing?.supplier_id || "";
+  const supplierName = existing?.suppliers?.name || batch.owner_name;
 
+  const parseNumber = (value: string) => value.replace(/[^0-9.]/g, "");
   const net = +batch.net_quantity_qtl || 0;
   const computed = (+rate || 0) * net;
   const total = amount !== "" ? +amount : computed;
 
-  const save = useMutation({
+  const saveRate = useMutation({
     mutationFn: async () => {
       const r = +rate;
       if (!r || r <= 0) throw new Error("Enter rate");
-      if (!total || total <= 0) throw new Error("Enter amount");
       if (existing?.id) {
         const { error } = await supabase
           .from("procurements")
-          .update({ purchase_rate: r, total_amount: total, payment_mode: paymentMode, supplier_id: supplierId || existing.supplier_id })
+          .update({ purchase_rate: r })
           .eq("id", existing.id);
         if (error) throw error;
       } else {
-        if (!supplierId) {
-          // auto-create supplier from owner_name
+        let sid = supplierId;
+        if (!sid) {
           const { data: ex } = await supabase.from("suppliers").select("id").eq("name", batch.owner_name).maybeSingle();
-          let sid = ex?.id;
+          sid = ex?.id || "";
           if (!sid) {
             const { data: ns, error: se } = await supabase.from("suppliers").insert({ name: batch.owner_name }).select("id").single();
             if (se) throw se;
             sid = ns.id;
           }
-          const { error } = await supabase.from("procurements").insert({
-            batch_id: batch.id, supplier_id: sid, purchase_rate: r, total_amount: total, payment_mode: paymentMode,
-          });
-          if (error) throw error;
-        } else {
-          const { error } = await supabase.from("procurements").insert({
-            batch_id: batch.id, supplier_id: supplierId, purchase_rate: r, total_amount: total, payment_mode: paymentMode,
-          });
-          if (error) throw error;
+        }
+        const { error } = await supabase.from("procurements").insert({
+          batch_id: batch.id,
+          supplier_id: sid,
+          purchase_rate: r,
+          total_amount: 0,
+          payment_mode: paymentMode,
+        });
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => {
+      toast.success("Rate saved");
+      qc.invalidateQueries();
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const saveAmount = useMutation({
+    mutationFn: async () => {
+      const t = total;
+      const r = +rate;
+      const purchase_rate = r || existing?.purchase_rate || 0;
+      if (!purchase_rate) throw new Error("Enter rate before saving amount");
+      if (!t || t <= 0) throw new Error("Enter amount");
+      if (existing?.id) {
+        const { error } = await supabase
+          .from("procurements")
+          .update({ purchase_rate, total_amount: t, payment_mode: paymentMode, supplier_id: supplierId || existing.supplier_id })
+          .eq("id", existing.id);
+        if (error) throw error;
+
+        // Auto-record supplier payment for cash/bank, but avoid duplicate inserts
+        if ((paymentMode === "cash" || paymentMode === "bank") && (supplierId || existing.supplier_id)) {
+          const supId = supplierId || existing.supplier_id;
+          const ref = `Auto: procurement ${batch.batch_number}`;
+          const { data: existingPay } = await supabase.from("supplier_payments").select("id").eq("reference", ref).limit(1).maybeSingle();
+          if (!existingPay) {
+            const { error: spErr } = await supabase.from("supplier_payments").insert({ payment_date: new Date().toISOString().slice(0,10), supplier_id: supId, amount: t, payment_mode: paymentMode, reference: ref, batch_id: batch.id });
+            if (spErr) throw spErr;
+          }
+        }
+      } else {
+        let sid = supplierId;
+        if (!sid) {
+          const { data: ex } = await supabase.from("suppliers").select("id").eq("name", batch.owner_name).maybeSingle();
+          sid = ex?.id || "";
+          if (!sid) {
+            const { data: ns, error: se } = await supabase.from("suppliers").insert({ name: batch.owner_name }).select("id").single();
+            if (se) throw se;
+            sid = ns.id;
+          }
+        }
+        const { error } = await supabase.from("procurements").insert({
+          batch_id: batch.id,
+          supplier_id: sid,
+          purchase_rate,
+          total_amount: t,
+          payment_mode: paymentMode,
+        });
+        if (error) throw error;
+
+        // Auto-record supplier payment for cash/bank, but avoid duplicate inserts
+        if (paymentMode === "cash" || paymentMode === "bank") {
+          const ref = `Auto: procurement ${batch.batch_number}`;
+          const { data: existingPay } = await supabase.from("supplier_payments").select("id").eq("reference", ref).limit(1).maybeSingle();
+          if (!existingPay) {
+            const { error: spErr } = await supabase.from("supplier_payments").insert({ payment_date: new Date().toISOString().slice(0,10), supplier_id: sid, amount: t, payment_mode: paymentMode, reference: ref, batch_id: batch.id });
+            if (spErr) throw spErr;
+          }
         }
       }
     },
     onSuccess: () => {
-      toast.success("Amount saved");
+      // Invalidate common lists
       qc.invalidateQueries();
+      // Invalidate supplier payments and recent list so Supplier Payments and ledgers refresh
+      try { qc.invalidateQueries(["recent-supplier-payments"]); } catch (e) {}
+      try { qc.invalidateQueries(["supplier-payments"]); } catch (e) {}
+      // Ensure ledger pages refresh for cash and bank views
+      try { qc.invalidateQueries(["ledger", "cash"]); } catch (e) {}
+      try { qc.invalidateQueries(["ledger", "bank"]); } catch (e) {}
+
+      if (paymentMode === "cash" || paymentMode === "bank") {
+        toast.success("Amount saved — payment recorded");
+      } else {
+        toast.success("Amount saved");
+      }
     },
     onError: (e: any) => toast.error(e.message),
   });
 
   return (
     <Card className="p-4">
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
         <div>
           <div className="font-mono text-sm text-primary">{batch.batch_number}</div>
-          <div className="text-sm font-medium">{batch.owner_name}</div>
-          <div className="text-xs text-muted-foreground">{fmtDate(batch.created_at)} · {qtl(net)} · {batch.variety || "—"}</div>
+          <div className="text-lg font-semibold">{batch.owner_name}</div>
+          <div className="mt-2 grid sm:grid-cols-7 gap-3 text-sm text-slate-700">
+            <div className="rounded-md bg-slate-50 px-3 py-2">
+              <div className="text-[10px] uppercase tracking-[0.16em] text-slate-500">Moisture</div>
+              <div className="font-medium">{batch.moisture_pct ?? "—"}%</div>
+            </div>
+            <div className="rounded-md bg-slate-50 px-3 py-2">
+              <div className="text-[10px] uppercase tracking-[0.16em] text-slate-500">Variety</div>
+              <div className="font-medium">{batch.variety || "—"}</div>
+            </div>
+            <div className="rounded-md bg-slate-50 px-3 py-2">
+              <div className="text-[10px] uppercase tracking-[0.16em] text-slate-500">Gross</div>
+              <div className="font-medium">{batch.paddy_intakes?.[0]?.gross_weight_qtl ? qtl(batch.paddy_intakes[0].gross_weight_qtl) : "Pending"}</div>
+            </div>
+            <div className="rounded-md bg-slate-50 px-3 py-2">
+              <div className="text-[10px] uppercase tracking-[0.16em] text-slate-500">Tare</div>
+              <div className="font-medium">{batch.paddy_intakes?.[0]?.tare_weight_qtl ? qtl(batch.paddy_intakes[0].tare_weight_qtl) : "Pending"}</div>
+            </div>
+            <div className="rounded-md bg-slate-50 px-3 py-2">
+              <div className="text-[10px] uppercase tracking-[0.16em] text-slate-500">Deduction</div>
+              <div className="font-medium">{batch.paddy_intakes?.[0]?.deduction_qtl ? qtl(batch.paddy_intakes[0].deduction_qtl) : "Pending"}</div>
+            </div>
+            <div className="rounded-md bg-slate-50 px-3 py-2">
+              <div className="text-[10px] uppercase tracking-[0.16em] text-slate-500">Net</div>
+              <div className="font-medium">{net > 0 ? qtl(net) : "Pending"}</div>
+            </div>
+            <div className="rounded-md bg-slate-50 px-3 py-2">
+              <div className="text-[10px] uppercase tracking-[0.16em] text-slate-500">Truck</div>
+              <div className="font-medium">{batch.paddy_intakes?.[0]?.truck_number || "—"}</div>
+            </div>
+          </div>
         </div>
         {existing && <Badge variant="outline">Procurement exists · amount 0</Badge>}
       </div>
-      <div className="grid sm:grid-cols-5 gap-3 items-end">
-        <div className="space-y-1 sm:col-span-2">
-          <Label className="text-xs">Supplier {!existing && <span className="text-muted-foreground">(auto from owner)</span>}</Label>
-          <Select value={supplierId} onValueChange={setSupplierId}>
-            <SelectTrigger><SelectValue placeholder={batch.owner_name}/></SelectTrigger>
-            <SelectContent>{(suppliers ?? []).map((s: any) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent>
-          </Select>
+      <div className="grid sm:grid-cols-[1.5fr_1.5fr_1fr_auto] gap-3">
+        <div className="space-y-2">
+          <div>
+            <Label className="text-xs">Rate (₹/qtl)</Label>
+            <Input type="number" step="0.01" value={rate} onChange={(e) => { setRate(e.target.value); setAmount(""); }}/>
+          </div>
+          <div className="flex justify-end">
+            <Button size="sm" className="w-auto px-4" onClick={() => saveRate.mutate()} disabled={saveRate.isPending}>{saveRate.isPending ? "Saving..." : "Save Rate"}</Button>
+          </div>
         </div>
-        <div className="space-y-1">
-          <Label className="text-xs">Rate (₹/qtl)</Label>
-          <Input type="number" step="0.01" value={rate} onChange={(e) => { setRate(e.target.value); setAmount(""); }}/>
-        </div>
-        <div className="space-y-1">
+        <div className="space-y-2">
           <Label className="text-xs">Amount (₹)</Label>
-          <Input type="number" step="0.01" value={amount === "" ? (computed ? computed.toFixed(2) : "") : amount} onChange={(e) => setAmount(e.target.value)} placeholder="auto"/>
+          <Input type="text" inputMode="decimal" step="0.01" value={amount === "" ? (computed ? fmtAmount(computed, 2) : "") : fmtAmount(amount, 2)} onChange={(e) => setAmount(parseNumber(e.target.value))} placeholder="auto"/>
         </div>
-        <div className="space-y-1">
+        <div className="space-y-2">
           <Label className="text-xs">Payment</Label>
           <Select value={paymentMode} onValueChange={(v: any) => setPaymentMode(v)}>
             <SelectTrigger><SelectValue/></SelectTrigger>
             <SelectContent>
               <SelectItem value="cash">Cash</SelectItem>
               <SelectItem value="bank">Bank</SelectItem>
-              <SelectItem value="upi">UPI</SelectItem>
-              <SelectItem value="cheque">Cheque</SelectItem>
               <SelectItem value="credit">Credit</SelectItem>
             </SelectContent>
           </Select>
         </div>
-      </div>
-      <div className="mt-3 flex justify-end">
-        <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending}>{save.isPending ? "Saving..." : "Save Amount"}</Button>
+        <div className="flex items-end justify-end">
+          {paymentAlreadyRecorded && (paymentMode === "cash" || paymentMode === "bank") ? (
+            <Button size="sm" className="w-full sm:w-auto" disabled>
+              Payment recorded
+            </Button>
+          ) : (
+            <Button size="sm" className="w-full sm:w-auto" onClick={() => saveAmount.mutate()} disabled={saveAmount.isPending}>
+              {saveAmount.isPending ? "Saving..." : ((paymentMode === "cash" || paymentMode === "bank") ? "Record Payment" : "Save Amount")}
+            </Button>
+          )}
+        </div>
       </div>
     </Card>
   );
@@ -224,28 +343,50 @@ function SaleAmountRow({ sale }: { sale: any }) {
   const qc = useQueryClient();
   const [rate, setRate] = useState("");
   const [amount, setAmount] = useState("");
+  const [paymentMode, setPaymentMode] = useState<"cash"|"bank"|"upi"|"cheque"|"credit">("credit");
   const q = +sale.quantity_qtl || 0;
   const computed = (+rate || 0) * q;
   const total = amount !== "" ? +amount : computed;
 
   const save = useMutation({
     mutationFn: async () => {
+      const receiptCustomerId = sale.customer_id || sale.party_id;
       if (!total || total <= 0) throw new Error("Enter amount");
-      const { error } = await supabase
+      if (!receiptCustomerId) throw new Error("Sale customer is missing");
+
+      const saleRate = +rate || (total / q);
+      if (!saleRate || saleRate <= 0) throw new Error("Enter rate or amount to calculate rate");
+
+      const { error: updateError } = await supabase
         .from("sales")
-        .update({ rate: +rate || (total / q), total_amount: total })
+        .update({ rate: saleRate, total_amount: total })
         .eq("id", sale.id);
-      if (error) throw error;
-      // Bump customer outstanding now that amount exists
-      if (sale.customer_id) {
-        const { data: cust } = await supabase.from("customers").select("outstanding").eq("id", sale.customer_id).single();
-        if (cust) {
-          await supabase.from("customers").update({ outstanding: (+cust.outstanding || 0) + total }).eq("id", sale.customer_id);
+      if (updateError) throw updateError;
+
+      // Ensure customer outstanding correctly reflects this sale
+      const { data: cust } = await supabase.from("customers").select("outstanding").eq("id", receiptCustomerId).single();
+      const outstanding = +cust?.outstanding || 0;
+      const { error: custUpdateError } = await supabase.from("customers").update({ outstanding: outstanding + total }).eq("id", receiptCustomerId);
+      if (custUpdateError) throw custUpdateError;
+
+      // For cash/bank/upi/cheque sales, record the receipt so it flows into collections and cashbook/bankbook
+      if (paymentMode !== "credit") {
+        const reference = `Auto: sale ${sale.id}`;
+        const { data: existingCollection } = await supabase.from("collections").select("id").eq("reference", reference).maybeSingle();
+        if (!existingCollection) {
+          const { error: collError } = await supabase.from("collections").insert({
+            receipt_date: new Date().toISOString().slice(0,10),
+            customer_id: receiptCustomerId,
+            amount: total,
+            payment_mode: paymentMode,
+            reference,
+          });
+          if (collError) throw collError;
         }
       }
     },
     onSuccess: () => {
-      toast.success("Sale amount saved");
+      toast.success(paymentMode === "credit" ? "Sale amount saved" : "Sale amount saved and payment recorded");
       qc.invalidateQueries();
     },
     onError: (e: any) => toast.error(e.message),
@@ -261,17 +402,32 @@ function SaleAmountRow({ sale }: { sale: any }) {
           </div>
         </div>
       </div>
-      <div className="grid sm:grid-cols-3 gap-3 items-end">
+      <div className="grid sm:grid-cols-4 gap-3 items-end">
         <div className="space-y-1">
           <Label className="text-xs">Rate (₹/qtl)</Label>
           <Input type="number" step="0.01" value={rate} onChange={(e) => { setRate(e.target.value); setAmount(""); }}/>
         </div>
         <div className="space-y-1">
           <Label className="text-xs">Amount (₹)</Label>
-          <Input type="number" step="0.01" value={amount === "" ? (computed ? computed.toFixed(2) : "") : amount} onChange={(e) => setAmount(e.target.value)} placeholder="auto"/>
+          <Input type="text" inputMode="decimal" step="0.01" value={amount === "" ? (computed ? fmtAmount(computed, 2) : "") : fmtAmount(amount, 2)} onChange={(e) => setAmount(parseNumber(e.target.value))} placeholder="auto"/>
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs">Payment Mode</Label>
+          <Select value={paymentMode} onValueChange={(v: any) => setPaymentMode(v)}>
+            <SelectTrigger><SelectValue/></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="cash">Cash</SelectItem>
+              <SelectItem value="bank">Bank</SelectItem>
+              <SelectItem value="upi">UPI</SelectItem>
+              <SelectItem value="cheque">Cheque</SelectItem>
+              <SelectItem value="credit">Credit</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         <div>
-          <Button size="sm" className="w-full" onClick={() => save.mutate()} disabled={save.isPending}>{save.isPending ? "Saving..." : "Save Amount"}</Button>
+          <Button size="sm" className="w-full" onClick={() => save.mutate()} disabled={save.isPending}>
+            {save.isPending ? "Saving..." : (paymentMode === "credit" ? "Save Amount" : "Record Payment")}
+          </Button>
         </div>
       </div>
     </Card>

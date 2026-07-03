@@ -3,6 +3,7 @@ import tailwindPlugin from "@tailwindcss/vite";
 import { defineConfig, Plugin } from "vite";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
+import { TanStackRouterVite } from "@tanstack/router-plugin/vite";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -20,7 +21,7 @@ const preventTanStackServerPlugin: Plugin = {
 };
 
 export default defineConfig({
-  plugins: [preventTanStackServerPlugin, tailwindPlugin(), react()],
+  plugins: [TanStackRouterVite(), preventTanStackServerPlugin, tailwindPlugin(), react()],
   resolve: {
     alias: {
       "@": resolve(__dirname, "./src"),

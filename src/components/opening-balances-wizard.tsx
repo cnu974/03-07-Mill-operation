@@ -7,9 +7,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, ChevronDown, ChevronUp } from "lucide-react";
 
 type Party = { name: string; amount: string };
+type PaddyBatch = { batch_number: string; quantity: string; owner_name: string; owner_type: "private" | "government"; variety: string };
+type RiceBatch = { batch_number: string; quantity: string; grade: string; variety: string };
 
 const PRODUCTS = [
   { key: "paddy", label: "Paddy" },
@@ -26,6 +28,10 @@ export function OpeningBalancesWizard({ open, onOpenChange }: { open: boolean; o
   const [stocks, setStocks] = useState<Record<string, string>>({});
   const [receivables, setReceivables] = useState<Party[]>([]);
   const [payables, setPayables] = useState<Party[]>([]);
+  const [paddyBatches, setPaddyBatches] = useState<PaddyBatch[]>([]);
+  const [riceBatches, setRiceBatches] = useState<RiceBatch[]>([]);
+  const [showPaddyBatches, setShowPaddyBatches] = useState(false);
+  const [showRiceBatches, setShowRiceBatches] = useState(false);
 
   const save = useMutation({
     mutationFn: async () => {
@@ -63,6 +69,38 @@ export function OpeningBalancesWizard({ open, onOpenChange }: { open: boolean; o
         const amt = Number(p.amount) || 0;
         if (!p.name.trim() || amt <= 0) continue;
         const { error } = await supabase.from("suppliers").insert({ name: p.name.trim(), outstanding: amt });
+        if (error) throw error;
+      }
+
+      // 5) Paddy Batches — insert opening batches
+      for (const pb of paddyBatches) {
+        if (!pb.batch_number.trim() || !pb.quantity || Number(pb.quantity) <= 0) continue;
+        const { error } = await supabase.from("paddy_batches").insert({
+          batch_number: pb.batch_number.trim(),
+          net_quantity_qtl: Number(pb.quantity),
+          remaining_qtl: Number(pb.quantity),
+          owner_name: pb.owner_name.trim() || "Unknown",
+          owner_type: pb.owner_type,
+          variety: pb.variety.trim() || null,
+          status: "available",
+          moisture_pct: null,
+          location: null,
+          storage_choice: "stored",
+        });
+        if (error) throw error;
+      }
+
+      // 6) Rice Batches — insert opening batches
+      for (const rb of riceBatches) {
+        if (!rb.batch_number.trim() || !rb.quantity || Number(rb.quantity) <= 0) continue;
+        const { error } = await supabase.from("rice_batches").insert({
+          batch_number: rb.batch_number.trim(),
+          quantity_qtl: Number(rb.quantity),
+          remaining_qtl: Number(rb.quantity),
+          grade: rb.grade.trim() || null,
+          variety: rb.variety.trim() || null,
+          status: "available",
+        });
         if (error) throw error;
       }
     },
@@ -150,6 +188,68 @@ export function OpeningBalancesWizard({ open, onOpenChange }: { open: boolean; o
                 <Button type="button" size="icon" variant="ghost" onClick={() => setPayables((arr) => arr.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></Button>
               </div>
             ))}
+          </Card>
+
+          <Card className="p-4 space-y-3">
+            <button type="button" className="w-full flex items-center justify-between" onClick={() => setShowPaddyBatches(!showPaddyBatches)}>
+              <h3 className="text-sm font-semibold">Paddy Batches (Optional)</h3>
+              {showPaddyBatches ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </button>
+            {showPaddyBatches && (
+              <div className="space-y-3 pt-2 border-t">
+                <p className="text-xs text-muted-foreground">Add any existing paddy batches in your mill.</p>
+                {paddyBatches.length === 0 && <p className="text-xs text-muted-foreground">None — click Add to enter paddy batches.</p>}
+                {paddyBatches.map((pb, i) => (
+                  <div key={i} className="space-y-2 p-2 border rounded-md">
+                    <div className="grid grid-cols-2 gap-2">
+                      <Input placeholder="Batch number" value={pb.batch_number} onChange={(e) => setPaddyBatches((arr) => arr.map((x, j) => (j === i ? { ...x, batch_number: e.target.value } : x)))} />
+                      <Input type="number" placeholder="Quantity (qtl)" step="0.001" value={pb.quantity} onChange={(e) => setPaddyBatches((arr) => arr.map((x, j) => (j === i ? { ...x, quantity: e.target.value } : x)))} />
+                      <Input placeholder="Owner name" value={pb.owner_name} onChange={(e) => setPaddyBatches((arr) => arr.map((x, j) => (j === i ? { ...x, owner_name: e.target.value } : x)))} />
+                      <select value={pb.owner_type} onChange={(e) => setPaddyBatches((arr) => arr.map((x, j) => (j === i ? { ...x, owner_type: e.target.value as "private" | "government" } : x)))} className="px-2 py-1 text-sm border rounded">
+                        <option value="private">Private</option>
+                        <option value="government">Government</option>
+                      </select>
+                      <Input placeholder="Variety (e.g., HMT)" value={pb.variety} onChange={(e) => setPaddyBatches((arr) => arr.map((x, j) => (j === i ? { ...x, variety: e.target.value } : x)))} />
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setPaddyBatches((arr) => arr.filter((_, j) => j !== i))} className="col-span-2">
+                        <Trash2 className="h-3 w-3 mr-1" /> Remove
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+                <Button type="button" size="sm" variant="outline" onClick={() => setPaddyBatches((r) => [...r, { batch_number: "", quantity: "", owner_name: "", owner_type: "private", variety: "" }])}>
+                  <Plus className="h-3 w-3 mr-1" /> Add Paddy Batch
+                </Button>
+              </div>
+            )}
+          </Card>
+
+          <Card className="p-4 space-y-3">
+            <button type="button" className="w-full flex items-center justify-between" onClick={() => setShowRiceBatches(!showRiceBatches)}>
+              <h3 className="text-sm font-semibold">Rice Batches (Optional)</h3>
+              {showRiceBatches ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </button>
+            {showRiceBatches && (
+              <div className="space-y-3 pt-2 border-t">
+                <p className="text-xs text-muted-foreground">Add any existing rice batches in your mill.</p>
+                {riceBatches.length === 0 && <p className="text-xs text-muted-foreground">None — click Add to enter rice batches.</p>}
+                {riceBatches.map((rb, i) => (
+                  <div key={i} className="space-y-2 p-2 border rounded-md">
+                    <div className="grid grid-cols-2 gap-2">
+                      <Input placeholder="Batch number" value={rb.batch_number} onChange={(e) => setRiceBatches((arr) => arr.map((x, j) => (j === i ? { ...x, batch_number: e.target.value } : x)))} />
+                      <Input type="number" placeholder="Quantity (qtl)" step="0.001" value={rb.quantity} onChange={(e) => setRiceBatches((arr) => arr.map((x, j) => (j === i ? { ...x, quantity: e.target.value } : x)))} />
+                      <Input placeholder="Grade (e.g., A, B, C)" value={rb.grade} onChange={(e) => setRiceBatches((arr) => arr.map((x, j) => (j === i ? { ...x, grade: e.target.value } : x)))} />
+                      <Input placeholder="Variety (e.g., Basmati)" value={rb.variety} onChange={(e) => setRiceBatches((arr) => arr.map((x, j) => (j === i ? { ...x, variety: e.target.value } : x)))} />
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setRiceBatches((arr) => arr.filter((_, j) => j !== i))} className="col-span-2">
+                        <Trash2 className="h-3 w-3 mr-1" /> Remove
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+                <Button type="button" size="sm" variant="outline" onClick={() => setRiceBatches((r) => [...r, { batch_number: "", quantity: "", grade: "", variety: "" }])}>
+                  <Plus className="h-3 w-3 mr-1" /> Add Rice Batch
+                </Button>
+              </div>
+            )}
           </Card>
         </div>
 

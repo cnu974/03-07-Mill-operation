@@ -4,8 +4,16 @@ import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { qtl, fmtDate, inr } from "@/lib/format";
+import { qtl, fmtDate, fmtDateTime, fmtAmount, inr, pct } from "@/lib/format";
 import { GodownPhotoThumb } from "@/components/godown-photo-input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { useState, useMemo } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import {
   Wheat, Truck, ShoppingCart, Factory, Send, Pencil, Plus, Trash2, Circle, ShoppingBag,
 } from "lucide-react";
@@ -43,6 +51,55 @@ function DetailGrid({ rows }: { rows: Array<[string, any]> }) {
           <span className="font-mono tabular-nums text-right truncate">{String(v)}</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+function IssueDialog({ batch }: { batch: any }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [qty, setQty] = useState<string>("");
+  const [notes, setNotes] = useState<string>("");
+
+  const create = useMutation({
+    mutationFn: async () => {
+      const q = Number(qty);
+      if (!q || q <= 0) throw new Error("Enter a positive quantity");
+      const { error } = await supabase.from("paddy_production_issues").insert({
+        batch_id: batch.id,
+        quantity_qtl: q,
+        notes: notes || null,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Issued to production manager");
+      setOpen(false);
+      setQty("");
+      setNotes("");
+      qc.invalidateQueries(["batch", "batch-runs", "batch-intakes", "batch-audit", "batches-for-production", "inventory"]);
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  return (
+    <div className="mb-3">
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogTrigger asChild>
+          <Button size="sm" variant="outline" className="w-full">Issue Paddy to Production Manager</Button>
+        </DialogTrigger>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Issue Paddy to Production Manager</DialogTitle></DialogHeader>
+          <div className="grid gap-3">
+            <div className="space-y-1"><Label>Quantity (qtl)</Label><Input type="number" step="0.001" value={qty} onChange={(e)=>setQty(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Notes</Label><Textarea value={notes} onChange={(e)=>setNotes(e.target.value)} rows={4} /></div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button onClick={() => create.mutate()} disabled={create.isPending}>{create.isPending ? "Issuing…" : "Issue"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -161,6 +218,22 @@ function BatchDetail() {
       return res.data ?? [];
     },
   });
+  const { data: sales, error: salesError } = useQuery({
+    queryKey: ["batch-sales", batchId],
+    queryFn: async () => {
+      const res = await supabase.from("sales").select("*").eq("batch_id", batchId).order("created_at");
+      if (res.error) { console.error("sales error:", res.error); }
+      return res.data ?? [];
+    },
+  });
+  const { data: productionIssues, error: productionIssuesError } = useQuery({
+    queryKey: ["batch-production-issues", batchId],
+    queryFn: async () => {
+      const res = await supabase.from("paddy_production_issues").select("*").eq("batch_id", batchId).order("created_at");
+      if (res.error) { console.error("paddy_production_issues error:", res.error); }
+      return res.data ?? [];
+    },
+  });
   const { data: events, error: eventsError } = useQuery({
     queryKey: ["batch-audit", batchId],
     queryFn: async () => {
@@ -169,6 +242,70 @@ function BatchDetail() {
       return res.data ?? [];
     },
   });
+
+  const timeline = useMemo(() => {
+    const entries: Array<any> = [];
+
+    (events ?? []).forEach((e: any) => entries.push({
+      id: `audit-${e.id}`,
+      action: e.action,
+      created_at: e.created_at,
+      summary: e.summary,
+      details: e.details,
+      actor_email: e.actor_email,
+      actor_roles: e.actor_roles,
+      source: "Audit",
+    }));
+
+    (intakes ?? []).forEach((i: any) => entries.push({
+      id: `intake-${i.id}`,
+      action: "intake_recorded",
+      created_at: i.created_at || i.intake_date,
+      details: i,
+      source: "Intake",
+    }));
+
+    if (proc) {
+      entries.push({
+        id: `proc-${proc.id}`,
+        action: "procurement_linked",
+        created_at: proc.created_at || proc.procurement_date,
+        details: proc,
+        source: "Procurement",
+      });
+    }
+
+    (runs ?? []).forEach((r: any) => entries.push({
+      id: `run-${r.id}`,
+      action: "production_run",
+      created_at: r.created_at || r.run_date,
+      details: r,
+      source: "Production Run",
+    }));
+
+    (productionIssues ?? []).forEach((pi: any) => entries.push({
+      id: `issue-${pi.id}`,
+      action: "issue_to_production",
+      created_at: pi.created_at,
+      summary: `${qtl(pi.quantity_qtl)} issued to production manager`,
+      details: pi,
+      source: "Production Issue",
+    }));
+
+    (sales ?? []).forEach((s: any) => entries.push({
+      id: `sale-${s.id}`,
+      action: "sale_recorded",
+      created_at: s.created_at || s.sale_date,
+      details: s,
+      source: "Sale",
+    }));
+
+    return entries.sort((a, b) => {
+      const aDate = new Date(a.created_at || 0).getTime();
+      const bDate = new Date(b.created_at || 0).getTime();
+      return bDate - aDate;
+    });
+  }, [events, intakes, proc, runs, sales, productionIssues]);
 
   if (!batch) {
     return (
@@ -203,7 +340,7 @@ function BatchDetail() {
           <Card className="p-5">
             <h3 className="font-semibold mb-4 flex items-center gap-2"><Circle className="h-2 w-2 fill-primary text-primary"/>Activity Timeline</h3>
             <div className="relative pl-6 border-l-2 border-border space-y-5">
-              {(events ?? []).map((e: any) => {
+              {timeline.map((e: any) => {
                 const Icon = ACTION_ICON[e.action] || Pencil;
                 return (
                   <div key={e.id} className="relative">
@@ -212,7 +349,7 @@ function BatchDetail() {
                     </div>
                     <div className="flex items-baseline justify-between gap-3">
                       <div className="font-medium text-sm">{ACTION_LABEL[e.action] || e.action}</div>
-                      <div className="text-xs font-mono text-muted-foreground shrink-0">{new Date(e.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</div>
+                      <div className="text-xs font-mono text-muted-foreground shrink-0">{fmtDateTime(e.created_at)}</div>
                     </div>
                     {e.summary && <div className="text-sm text-muted-foreground mt-1">{e.summary}</div>}
                     <EventDetails action={e.action} details={e.details} />
@@ -223,8 +360,12 @@ function BatchDetail() {
                   </div>
                 );
               })}
-              {eventsError && <p className="text-sm text-destructive">Error loading timeline: {eventsError.message}</p>}
-              {(!events || events.length === 0) && !eventsError && <p className="text-sm text-muted-foreground">No activity recorded yet.</p>}
+              {(eventsError || productionIssuesError || salesError || runsError || intakesError || procError) && (
+                <p className="text-sm text-destructive">Error loading timeline: {eventsError?.message || productionIssuesError?.message || salesError?.message || runsError?.message || intakesError?.message || procError?.message}</p>
+              )}
+              {timeline.length === 0 && !eventsError && !productionIssuesError && !salesError && !runsError && !intakesError && !procError && (
+                <p className="text-sm text-muted-foreground">No activity recorded yet.</p>
+              )}
             </div>
           </Card>
         </div>
@@ -255,7 +396,7 @@ function BatchDetail() {
             {proc ? (
               <div className="text-sm space-y-0.5">
                 <div className="flex justify-between"><span className="text-muted-foreground">Supplier</span><span className="font-medium truncate ml-2">{proc.suppliers?.name}</span></div>
-                <div className="flex justify-between"><span className="text-muted-foreground">Rate</span><span className="font-mono">₹{(+proc.purchase_rate).toFixed(2)}/qtl</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Rate</span><span className="font-mono">₹{fmtAmount(proc.purchase_rate, 2)}/qtl</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">Total</span><span className="font-mono tabular-nums font-semibold">{inr(proc.total_amount)}</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">Payment</span><span className="capitalize">{proc.payment_mode}</span></div>
               </div>
@@ -264,12 +405,13 @@ function BatchDetail() {
 
           <Card className="p-4">
             <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground mb-2">PRODUCTION RUNS</div>
+            <IssueDialog batch={batch} />
             {(runs ?? []).length > 0 ? (
               <div className="space-y-3">
                 {(runs ?? []).map((r: any) => (
                   <div key={r.id} className="text-sm border-b border-border pb-2 last:border-0">
-                    <div className="flex justify-between"><span className="font-medium">{fmtDate(r.run_date)}</span><span className="font-mono text-xs text-muted-foreground">{r.recovery_pct ? `${(+r.recovery_pct).toFixed(1)}%` : "—"}</span></div>
-                    <div className="text-xs text-muted-foreground font-mono">paddy {(+r.paddy_used_qtl).toFixed(2)} → rice {(+r.rice_qtl).toFixed(2)}</div>
+                    <div className="flex justify-between"><span className="font-medium">{fmtDate(r.run_date)}</span><span className="font-mono text-xs text-muted-foreground">{r.recovery_pct ? pct(r.recovery_pct, 1) : "—"}</span></div>
+                    <div className="text-xs text-muted-foreground font-mono">paddy {qtl(r.paddy_used_qtl)} → rice {qtl(r.rice_qtl)}</div>
                   </div>
                 ))}
               </div>

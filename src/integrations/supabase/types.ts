@@ -341,7 +341,11 @@ export type Database = {
           moisture_pct: number | null
           net_quantity_qtl: number
           owner_name: string
+          owner_party_id: string | null
           owner_type: Database["public"]["Enums"]["owner_type"]
+          production_request_by: string | null
+          production_request_date: string | null
+          production_request_quantity: number | null
           remaining_qtl: number
           status: Database["public"]["Enums"]["batch_status"]
           storage_choice: Database["public"]["Enums"]["storage_choice"]
@@ -358,7 +362,11 @@ export type Database = {
           moisture_pct?: number | null
           net_quantity_qtl: number
           owner_name: string
+          owner_party_id?: string | null
           owner_type: Database["public"]["Enums"]["owner_type"]
+          production_request_by?: string | null
+          production_request_date?: string | null
+          production_request_quantity?: number | null
           remaining_qtl: number
           status?: Database["public"]["Enums"]["batch_status"]
           storage_choice: Database["public"]["Enums"]["storage_choice"]
@@ -376,6 +384,9 @@ export type Database = {
           net_quantity_qtl?: number
           owner_name?: string
           owner_type?: Database["public"]["Enums"]["owner_type"]
+          production_request_by?: string | null
+          production_request_date?: string | null
+          production_request_quantity?: number | null
           remaining_qtl?: number
           status?: Database["public"]["Enums"]["batch_status"]
           storage_choice?: Database["public"]["Enums"]["storage_choice"]
@@ -395,6 +406,7 @@ export type Database = {
       }
       paddy_intakes: {
         Row: {
+          bag_size: string | null
           batch_id: string
           created_at: string
           created_by: string | null
@@ -404,12 +416,14 @@ export type Database = {
           intake_date: string
           moisture_pct: number | null
           net_quantity_qtl: number
+          number_of_bags: number | null
           photo_urls: string[] | null
           remarks: string | null
           tare_weight_qtl: number
           truck_number: string | null
         }
         Insert: {
+          bag_size?: string | null
           batch_id: string
           created_at?: string
           created_by?: string | null
@@ -419,12 +433,14 @@ export type Database = {
           intake_date?: string
           moisture_pct?: number | null
           net_quantity_qtl: number
+          number_of_bags?: number | null
           photo_urls?: string[] | null
           remarks?: string | null
           tare_weight_qtl?: number
           truck_number?: string | null
         }
         Update: {
+          bag_size?: string | null
           batch_id?: string
           created_at?: string
           created_by?: string | null
@@ -434,6 +450,7 @@ export type Database = {
           intake_date?: string
           moisture_pct?: number | null
           net_quantity_qtl?: number
+          number_of_bags?: number | null
           photo_urls?: string[] | null
           remarks?: string | null
           tare_weight_qtl?: number
@@ -530,6 +547,42 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      rice_batches: {
+        Row: {
+          batch_number: string
+          created_at: string
+          grade: string | null
+          id: string
+          quantity_qtl: number
+          remaining_qtl: number
+          status: Database["public"]["Enums"]["batch_status"]
+          updated_at: string
+          variety: string | null
+        }
+        Insert: {
+          batch_number: string
+          created_at?: string
+          grade?: string | null
+          id?: string
+          quantity_qtl: number
+          remaining_qtl: number
+          status?: Database["public"]["Enums"]["batch_status"]
+          updated_at?: string
+          variety?: string | null
+        }
+        Update: {
+          batch_number?: string
+          created_at?: string
+          grade?: string | null
+          id?: string
+          quantity_qtl?: number
+          remaining_qtl?: number
+          status?: Database["public"]["Enums"]["batch_status"]
+          updated_at?: string
+          variety?: string | null
+        }
+        Relationships: []
       }
       production_runs: {
         Row: {
@@ -632,6 +685,7 @@ export type Database = {
           dispatch_type: Database["public"]["Enums"]["dispatch_type"]
           id: string
           notes: string | null
+          party_id: string | null
           product: Database["public"]["Enums"]["product_type"]
           quantity_qtl: number
           rate: number
@@ -648,6 +702,7 @@ export type Database = {
           dispatch_type: Database["public"]["Enums"]["dispatch_type"]
           id?: string
           notes?: string | null
+          party_id?: string | null
           product: Database["public"]["Enums"]["product_type"]
           quantity_qtl: number
           rate?: number
@@ -664,6 +719,7 @@ export type Database = {
           dispatch_type?: Database["public"]["Enums"]["dispatch_type"]
           id?: string
           notes?: string | null
+          party_id?: string | null
           product?: Database["public"]["Enums"]["product_type"]
           quantity_qtl?: number
           rate?: number
@@ -773,6 +829,48 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      loans: {
+        Row: {
+          amount: number
+          created_at: string
+          created_by: string | null
+          id: string
+          interest_rate: number
+          loan_date: string
+          notes: string | null
+          party_id: string | null
+          party_name: string
+          party_type: Database["public"]["Enums"]["loan_party_type"]
+          payment_mode: Database["public"]["Enums"]["payment_mode"]
+        }
+        Insert: {
+          amount: number
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          interest_rate: number
+          loan_date?: string
+          notes?: string | null
+          party_id?: string | null
+          party_name: string
+          party_type: Database["public"]["Enums"]["loan_party_type"]
+          payment_mode: Database["public"]["Enums"]["payment_mode"]
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          interest_rate?: number
+          loan_date?: string
+          notes?: string | null
+          party_id?: string | null
+          party_name?: string
+          party_type?: Database["public"]["Enums"]["loan_party_type"]
+          payment_mode?: Database["public"]["Enums"]["payment_mode"]
+        }
+        Relationships: []
       }
       suppliers: {
         Row: {
@@ -933,6 +1031,7 @@ export type Database = {
         | "transport"
         | "packing"
         | "miscellaneous"
+      loan_party_type: "borrower" | "lender"
       owner_type: "government" | "private"
       payment_mode: "cash" | "bank" | "upi" | "cheque" | "credit"
       product_type: "paddy" | "rice" | "bran" | "broken_rice" | "husk"
@@ -1076,12 +1175,22 @@ export const Constants = {
       dispatch_type: ["sale", "government_return"],
       expense_category: [
         "labour",
+        "raw_materials",
         "diesel",
         "electricity",
-        "repairs",
+        "maintenance",
         "transport",
-        "packing",
+        "packaging",
+        "processing",
+        "utilities",
         "miscellaneous",
+      ],
+      party_category: [
+        "supplier",
+        "customer",
+        "service_provider",
+        "government",
+        "own",
       ],
       owner_type: ["government", "private"],
       payment_mode: ["cash", "bank", "upi", "cheque", "credit"],

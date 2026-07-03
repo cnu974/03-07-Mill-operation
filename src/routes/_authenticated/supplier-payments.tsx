@@ -26,6 +26,7 @@ function SupplierPayments() {
     payment_mode: "bank" as "cash"|"bank"|"upi"|"cheque"|"credit",
     reference: "",
   });
+  const [supplierSearch, setSupplierSearch] = useState("");
   const [waitingForBankPayment, setWaitingForBankPayment] = useState(false);
 
   const { data: suppliers } = useQuery({ queryKey: ["suppliers"], queryFn: async () => (await supabase.from("suppliers").select("*").order("outstanding",{ascending:false})).data ?? [] });
@@ -116,7 +117,20 @@ function SupplierPayments() {
               <Label>Supplier</Label>
               <Select value={form.supplier_id} onValueChange={(v)=>setForm({...form, supplier_id: v})} disabled={waitingForBankPayment}>
                 <SelectTrigger><SelectValue placeholder="Select supplier"/></SelectTrigger>
-                <SelectContent>{(suppliers ?? []).map((s: any) => <SelectItem key={s.id} value={s.id}>{s.name} — {inr(s.outstanding)}</SelectItem>)}</SelectContent>
+                <SelectContent>
+                  <div className="px-2 pb-2">
+                    <Input
+                      autoFocus
+                      placeholder="Search suppliers..."
+                      value={supplierSearch}
+                      onChange={(e) => setSupplierSearch(e.target.value)}
+                      className="w-full"
+                    />
+                  </div>
+                  {(suppliers ?? []).filter((s: any) =>
+                    s.name.toLowerCase().includes(supplierSearch.toLowerCase())
+                  ).map((s: any) => <SelectItem key={s.id} value={s.id}>{s.name} — {inr(s.outstanding)}</SelectItem>)}
+                </SelectContent>
               </Select>
             </div>
             {selected && <div className="sm:col-span-2 rounded-md border bg-muted/40 px-3 py-2 text-xs font-mono flex justify-between"><span>PAYABLE</span><span className="font-semibold">{inr(selected.outstanding)}</span></div>}

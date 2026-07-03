@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/page-header";
-import { inr, qtl, fmtDate } from "@/lib/format";
+import { inr, qtl, fmtDate, pct } from "@/lib/format";
 import { Card } from "@/components/ui/card";
 import { Boxes, Factory, Wallet, Wheat, TrendingUp, Truck, Send, IndianRupee, ArrowUpRight, ArrowDownRight, ShoppingCart } from "lucide-react";
 import { OpeningBalancesWizard } from "@/components/opening-balances-wizard";
@@ -39,7 +39,7 @@ function StatLink(props: React.ComponentProps<typeof Stat> & { to: string; param
 
 function Dashboard() {
   const today = new Date().toISOString().slice(0, 10);
-  const activeRole = typeof window !== "undefined" ? sessionStorage.getItem("mill.activeRole") : null;
+  const activeRole = typeof window !== "undefined" ? localStorage.getItem("mill.activeRole") : null;
   const isProcurement = activeRole === "procurement_manager";
   const isProduction = activeRole === "production_operator";
   const isSales = activeRole === "sales_executive";
@@ -59,7 +59,7 @@ function Dashboard() {
 
   const showFinance = !restricted;
   const showRecentTxns = !restricted;
-  const showRecentPurchases = !restricted;
+  const showRecentPurchases = isProcurement || isOwner;
   const showRecentBatches = !isSales && !restricted ? true : (!isSales && !restricted);
   // Recent paddy batches: hide for sales (explicitly requested). Show for procurement/production and owner.
   const showBatchesCard = !isSales;
@@ -102,15 +102,17 @@ function Dashboard() {
   const { data: recentTxns } = useQuery({
     queryKey: ["recent-txns"], enabled: showRecentTxns,
     queryFn: async () => {
-      const [c, p, e] = await Promise.all([
+      const [c, p, e, loans] = await Promise.all([
         supabase.from("collections").select("id, receipt_date, amount, payment_mode, customers(name)").order("created_at",{ ascending:false }).limit(8),
         supabase.from("supplier_payments").select("id, payment_date, amount, payment_mode, suppliers(name)").order("created_at",{ ascending:false }).limit(8),
-        supabase.from("expenses").select("id, expense_date, amount, payment_mode, category").order("created_at",{ ascending:false }).limit(8),
+        supabase.from("expenses").select("id, expense_date, amount, payment_mode, category, parties(name)").order("created_at",{ ascending:false }).limit(8),
+        supabase.from("loans").select("id, loan_date, amount, payment_mode, party_type, party_id, party_name, parties(name)").order("created_at",{ ascending:false }).limit(8),
       ]);
       const out: any[] = [];
       (c.data ?? []).forEach((r: any) => out.push({ id: "c"+r.id, date: r.receipt_date, kind: "in", source: "Collection", party: r.customers?.name ?? "—", mode: r.payment_mode, amount: +r.amount }));
       (p.data ?? []).forEach((r: any) => out.push({ id: "p"+r.id, date: r.payment_date, kind: "out", source: "Payment", party: r.suppliers?.name ?? "—", mode: r.payment_mode, amount: +r.amount }));
-      (e.data ?? []).forEach((r: any) => out.push({ id: "e"+r.id, date: r.expense_date, kind: "out", source: "Expense", party: String(r.category).replace(/_/g," "), mode: r.payment_mode, amount: +r.amount }));
+      (e.data ?? []).forEach((r: any) => out.push({ id: "e"+r.id, date: r.expense_date, kind: "out", source: "Expense", party: r.parties?.name ?? String(r.category).replace(/_/g," "), mode: r.payment_mode, amount: +r.amount }));
+      (loans.data ?? []).forEach((r: any) => out.push({ id: "l"+r.id, date: r.loan_date, kind: r.party_type === "borrower" ? "in" : "out", source: r.party_type === "borrower" ? "Loan Borrowed" : "Loan Lent", party: r.parties?.name ?? r.party_name, mode: r.payment_mode, amount: +r.amount }));
       out.sort((a,b) => a.date < b.date ? 1 : -1);
       return out.slice(0, 8);
     },
@@ -148,7 +150,7 @@ function Dashboard() {
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-8">
         <Stat label="Paddy Processed" value={qtl(paddyToday)} icon={Factory} />
         <Stat label="Rice Produced" value={qtl(riceToday)} icon={Wheat} tone="accent" />
-        <Stat label="Recovery" value={`${recovery.toFixed(2)}%`} icon={TrendingUp} tone="success" />
+        <Stat label="Recovery" value={pct(recovery)} icon={TrendingUp} tone="success" />
       </div>
 
       {showFinance && (
@@ -234,32 +236,6 @@ function Dashboard() {
         </div>
       )}
 
-      {showRecentPurchases && (
-        <Card className="p-5">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="font-semibold">Recent Purchases</h3>
-            <Link to="/procurement" className="text-xs text-primary hover:underline">View all →</Link>
-          </div>
-          <div className="space-y-2">
-            {(recentPurchases ?? []).map((p: any) => (
-              <Link key={p.id} to="/purchase/$procId" params={{ procId: p.id }} className="flex items-center justify-between text-sm py-1.5 border-b border-border last:border-0 hover:bg-muted/40 rounded px-1 -mx-1">
-                <div className="min-w-0 flex items-center gap-2">
-                  <ShoppingCart className="h-4 w-4 text-muted-foreground shrink-0" />
-                  <div className="min-w-0">
-                    <div className="font-medium truncate">{p.suppliers?.name || "—"}</div>
-                    <div className="text-xs text-muted-foreground font-mono">{p.paddy_batches?.batch_number || "—"} · {fmtDate(p.created_at)}</div>
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <div className="font-mono tabular-nums">{inr(p.total_amount)}</div>
-                  <div className="text-xs text-muted-foreground capitalize">{p.payment_mode}</div>
-                </div>
-              </Link>
-            ))}
-            {(!recentPurchases || recentPurchases.length === 0) && <p className="text-sm text-muted-foreground">No purchases yet.</p>}
-          </div>
-        </Card>
-      )}
     </div>
   );
 }

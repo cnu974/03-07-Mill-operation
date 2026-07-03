@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
-import { inr, qtl, fmtDate } from "@/lib/format";
+import { qtl, fmtDate, fmtAmount } from "@/lib/format";
 import { DryingPanel } from "@/components/drying-panel";
 
 export const Route = createFileRoute("/_authenticated/procurement")({
@@ -21,7 +21,7 @@ export const Route = createFileRoute("/_authenticated/procurement")({
 
 function Procurement() {
   const qc = useQueryClient();
-  const activeRole = typeof window !== "undefined" ? sessionStorage.getItem("mill.activeRole") : null;
+  const activeRole = typeof window !== "undefined" ? localStorage.getItem("mill.activeRole") : null;
   const canEditAmount = !activeRole || activeRole === "owner" || activeRole === "accounts";
   const [form, setForm] = useState({
     batch_id: "",
@@ -104,7 +104,7 @@ function Procurement() {
             {canEditAmount && <div className="space-y-2"><Label>Purchase Rate (₹/qtl)</Label><Input type="number" step="0.01" value={form.purchase_rate} onChange={(e)=>setForm({...form, purchase_rate: e.target.value})} required/></div>}
             {canEditAmount && <div className="space-y-2">
               <Label>Amount {form.amount === "" && <span className="text-xs text-muted-foreground">(auto {inr(computed)})</span>}</Label>
-              <Input type="number" step="0.01" value={form.amount} onChange={(e)=>setForm({...form, amount: e.target.value})} placeholder={String(computed.toFixed(2))}/>
+              <Input type="number" step="0.01" value={form.amount} onChange={(e)=>setForm({...form, amount: e.target.value})} placeholder={computed ? fmtAmount(computed, 2) : ""}/>
             </div>}
             <div className="space-y-2">
               <Label>Payment Mode</Label>

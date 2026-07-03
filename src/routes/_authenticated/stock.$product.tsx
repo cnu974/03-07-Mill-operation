@@ -60,9 +60,9 @@ function StockHistory() {
         }
       }
 
-      const sales = await supabase.from("sales").select("id, created_at, sale_date, product, quantity_qtl, dispatch_type, batch_id, customers(name), govt_agencies(name), paddy_batches(batch_number)").eq("product", product as any);
+      const sales = await supabase.from("sales").select("id, created_at, sale_date, product, quantity_qtl, dispatch_type, batch_id, parties(name), customers(name), govt_agencies(name), paddy_batches(batch_number)").eq("product", product as any);
       (sales.data ?? []).forEach((s: any) => {
-        const party = s.customers?.name || s.govt_agencies?.name || String(s.dispatch_type).replace(/_/g, " ");
+        const party = s.parties?.name || s.customers?.name || s.govt_agencies?.name || String(s.dispatch_type).replace(/_/g, " ");
         out.push({ date: s.sale_date || s.created_at, kind: "out", qty: +s.quantity_qtl, source: "Sale / Dispatch", batch_id: s.batch_id, batch_number: s.paddy_batches?.batch_number ?? null, actor: s.profiles?.email ?? null, ref: party });
       });
 

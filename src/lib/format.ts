@@ -54,13 +54,28 @@ export function qtl(n: number | string | null | undefined, digits = 2): string {
   return `${v.toLocaleString("en-IN", { maximumFractionDigits: digits })} qtl`;
 }
 
-export function pct(n: number | string | null | undefined): string {
+export function fmtAmount(n: number | string | null | undefined, digits = 2): string {
   const v = typeof n === "string" ? Number(n) : (n ?? 0);
-  return `${v.toFixed(2)}%`;
+  if (!isFinite(v)) return "0.00";
+  return v.toLocaleString("en-IN", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
+
+export function pct(n: number | string | null | undefined, digits = 2): string {
+  const v = typeof n === "string" ? Number(n) : (n ?? 0);
+  return `${v.toFixed(digits)}%`;
 }
 
 export function fmtDate(d: string | Date | null | undefined): string {
   if (!d) return "—";
   const date = typeof d === "string" ? new Date(d) : d;
   return date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+export function fmtDateTime(d: string | Date | null | undefined): string {
+  if (!d) return "—";
+  const date = typeof d === "string" ? new Date(d) : d;
+  return date.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 }

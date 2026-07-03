@@ -29,7 +29,7 @@ async function routeAfterLogin(navigate: ReturnType<typeof useNavigate>) {
   if (!user) return;
   const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", user.id);
   const has = (roles ?? []).map((r: any) => r.role as AppRole);
-  const stored = (typeof window !== "undefined" ? sessionStorage.getItem("mill.activeRole") : null) as AppRole | null;
+  const stored = (typeof window !== "undefined" ? localStorage.getItem("mill.activeRole") : null) as AppRole | null;
   if (stored && (has.includes(stored) || has.includes("owner"))) {
     return navigate({ to: ROLE_HOME[stored] as any });
   }
@@ -69,7 +69,7 @@ function AuthPage() {
       await supabase.auth.signOut();
       return toast.error("This account is not an Owner.");
     }
-    sessionStorage.setItem("mill.activeRole", role);
+    localStorage.setItem("mill.activeRole", role);
     navigate({ to: (role === "owner" ? "/dashboard" : ROLE_HOME[role]) as any });
   }
 

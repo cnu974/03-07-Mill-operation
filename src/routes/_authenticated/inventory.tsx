@@ -10,7 +10,7 @@ export const Route = createFileRoute("/_authenticated/inventory")({ component: P
 
 function Page() {
   const today = new Date().toISOString().slice(0,10);
-  const activeRole = typeof window !== "undefined" ? sessionStorage.getItem("mill.activeRole") : null;
+  const activeRole = typeof window !== "undefined" ? localStorage.getItem("mill.activeRole") : null;
   const hideSold = activeRole === "procurement_manager" || activeRole === "production_operator";
   const { data: inv } = useQuery({ queryKey: ["inv"], queryFn: async () => (await supabase.from("inventory").select("*")).data ?? [] });
   const { data: prodToday } = useQuery({ queryKey: ["pt", today], queryFn: async () => (await supabase.from("production_runs").select("*").eq("run_date", today)).data ?? [] });

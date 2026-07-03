@@ -20,28 +20,29 @@ const groups: Group[] = [
   { label: "Overview", items: [
     { title: "Dashboard", to: "/dashboard", icon: LayoutDashboard },
     { title: "All Transactions", to: "/transactions", icon: Wallet, roles: ["accounts","production_operator"] },
+    { title: "Inventory", to: "/inventory", icon: Boxes },
   ]},
   { label: "Operations", items: [
     { title: "Paddy Intake", to: "/intake", icon: Truck, roles: ["procurement_manager"] },
     { title: "Paddy Batches", to: "/batches", icon: Package },
-    { title: "Procurement", to: "/procurement", icon: ShoppingCart, roles: ["procurement_manager"] },
     { title: "Production", to: "/production", icon: Factory, roles: ["production_operator"] },
     { title: "Production Output", to: "/production-output", icon: Factory, roles: ["sales_executive"] },
-    { title: "Inventory", to: "/inventory", icon: Boxes },
     { title: "Sales & Dispatch", to: "/sales", icon: Send, roles: ["sales_executive"] },
   ]},
   { label: "Finance", items: [
     { title: "Pending Amounts", to: "/pending-amounts", icon: BellRing, roles: ["accounts"] },
     { title: "Batch Payments", to: "/accountant-batches", icon: IndianRupee, roles: ["accounts"] },
-    { title: "Collections", to: "/collections", icon: IndianRupee, roles: ["accounts"] },
-    { title: "Supplier Payments", to: "/supplier-payments", icon: IndianRupee, roles: ["procurement_manager"] },
     { title: "Expenses", to: "/expenses", icon: Receipt, roles: ["accounts"] },
+    { title: "Collections", to: "/collections", icon: IndianRupee, roles: ["accounts"] },
     { title: "Cashbook", to: "/cashbook", icon: Wallet, roles: ["accounts"] },
     { title: "Bankbook", to: "/bankbook", icon: Landmark, roles: ["accounts"] },
+    { title: "Loans", to: "/loans", icon: IndianRupee, roles: ["accounts"] },
   ]},
   { label: "Master & Govt", items: [
     { title: "Suppliers", to: "/suppliers", icon: Building2, roles: ["procurement_manager","accounts"] },
     { title: "Customers", to: "/customers", icon: Users, roles: ["sales_executive","accounts"] },
+    { title: "Parties", to: "/parties", icon: Users },
+    { title: "Government", to: "/govt-obligations", icon: Landmark },
   ]},
   { label: "Reports", items: [
     { title: "Reports", to: "/reports", icon: FileBarChart },
@@ -57,7 +58,7 @@ export function AppSidebar({ roles }: { roles: AppRole[] }) {
   const pathname = useRouterState({ select: (r) => r.location.pathname });
   const isOwner = roles.includes("owner");
   const activeRole = (typeof window !== "undefined"
-    ? (sessionStorage.getItem("mill.activeRole") as AppRole | null)
+    ? (localStorage.getItem("mill.activeRole") as AppRole | null)
     : null);
   // The "view lens": for owner, scope sidebar to whichever role they signed in as.
   // For multi-role staff, also honor their choice. Owner picking "owner" => see everything.
@@ -69,7 +70,7 @@ export function AppSidebar({ roles }: { roles: AppRole[] }) {
   const pendingTotal = showPending ? (pending.data?.total ?? 0) : 0;
 
   async function signOut() {
-    sessionStorage.removeItem("mill.activeRole");
+    localStorage.removeItem("mill.activeRole");
     await supabase.auth.signOut();
     window.location.href = "/auth";
   }

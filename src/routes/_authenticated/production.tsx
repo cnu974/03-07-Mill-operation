@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
-import { qtl, fmtDate } from "@/lib/format";
+import { qtl, fmtDate, pct } from "@/lib/format";
 import { DryingPanel } from "@/components/drying-panel";
 
 export const Route = createFileRoute("/_authenticated/production")({
@@ -28,9 +28,16 @@ function Production() {
     notes: "",
   });
 
+  // Show batches marked by owner for production (not yet consumed)
   const { data: batches } = useQuery({
-    queryKey: ["batches-runnable"],
-    queryFn: async () => (await supabase.from("paddy_batches").select("*").in("status",["available","drying","in_production"]).gt("remaining_qtl",0).order("created_at",{ascending:false})).data ?? [],
+    queryKey: ["batches-for-production"],
+    queryFn: async () => {
+      const { data } = await supabase.from("paddy_batches")
+        .select("*")
+        .in("status",["available","drying","in_production"])
+        .order("production_request_date",{ascending:true});
+      return (data ?? []).filter((b: any) => b.production_request_date !== null || Number(b.production_request_quantity) > 0);
+    },
   });
   const { data: runs } = useQuery({
     queryKey: ["recent-runs"],
@@ -38,15 +45,34 @@ function Production() {
   });
 
   const selectedBatch = useMemo(() => batches?.find((b: any) => b.id === form.batch_id), [batches, form.batch_id]);
+  const issuedSelected = selectedBatch ? (Number(selectedBatch.production_request_quantity) || (Number(selectedBatch.net_quantity_qtl) - Number(selectedBatch.remaining_qtl || 0))) : 0;
+  const usableMax = selectedBatch ? Math.max(Number(selectedBatch.remaining_qtl || 0), Number(selectedBatch.production_request_quantity) || 0) : 0;
 
   const create = useMutation({
     mutationFn: async () => {
       if (!form.batch_id) throw new Error("Select a batch");
       const used = +form.paddy_used;
       if (!used || used <= 0) throw new Error("Paddy used must be positive");
-      const { error } = await supabase.from("production_runs").insert({
+      if (!selectedBatch) throw new Error("Batch not found");
+      const issuedQty = Number(selectedBatch.production_request_quantity) || (Number(selectedBatch.net_quantity_qtl) - Number(selectedBatch.remaining_qtl || 0));
+      const remainingQty = usableMax;
+      if (used > issuedQty) {
+        throw new Error(`Cannot exceed issued quantity of ${qtl(issuedQty)} qtl`);
+      }
+      if (used > remainingQty) {
+        throw new Error(`Cannot exceed remaining quantity of ${qtl(remainingQty)} qtl`);
+      }
+      // create a production issue record and a pending production run for output entry
+      const { error: issueError } = await supabase.from("paddy_production_issues").insert({
         batch_id: form.batch_id,
+        quantity_qtl: used,
+        notes: form.notes || null,
+      });
+      if (issueError) throw issueError;
+
+      const { error: runError } = await supabase.from("production_runs").insert({
         run_date: form.run_date,
+        batch_id: form.batch_id,
         paddy_used_qtl: used,
         rice_qtl: 0,
         bran_qtl: 0,
@@ -54,11 +80,11 @@ function Production() {
         husk_qtl: 0,
         notes: form.notes || null,
       });
-      if (error) throw error;
+      if (runError) throw runError;
     },
     onSuccess: () => {
-      toast.success("Paddy issued to production. Sales team will record outputs.");
-      qc.invalidateQueries();
+      toast.success("Paddy issued to production manager.");
+      qc.invalidateQueries(["batches-for-production", "runs-all", "recent-runs", "inventory", "batch-audit", "batch", "batch-runs"]);
       setForm({ ...form, paddy_used: "", notes: "" });
     },
     onError: (e: any) => toast.error(e.message),
@@ -66,7 +92,7 @@ function Production() {
 
   return (
     <div className="max-w-6xl mx-auto">
-      <PageHeader title="Production Run" description="Issue paddy from a batch. Paddy stock and batch remaining auto-update. Sales team records the output (rice, bran, etc.) later." />
+      <PageHeader title="Production Run" description="Paddy batches issued by owner for production. Select a batch and enter quantity used." />
       <div className="mb-6"><DryingPanel /></div>
       <div className="grid lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2 p-6">
@@ -77,22 +103,28 @@ function Production() {
               <Select value={form.batch_id} onValueChange={(v)=>setForm({...form, batch_id: v})}>
                 <SelectTrigger><SelectValue placeholder="Select batch"/></SelectTrigger>
                 <SelectContent>
-                  {(batches ?? []).map((b: any) => (
-                    <SelectItem key={b.id} value={b.id}>
-                      {b.batch_number} · {b.owner_name} · {qtl(b.remaining_qtl)} left
-                    </SelectItem>
-                  ))}
+                  {(batches ?? []).map((b: any) => {
+                    const issued = Number(b.production_request_quantity) || (Number(b.net_quantity_qtl) - Number(b.remaining_qtl));
+                    return (
+                      <SelectItem key={b.id} value={b.id}>
+                        {b.batch_number} · {b.owner_name} · {qtl(issued)} issued · {fmtDate(b.production_request_date)}
+                      </SelectItem>
+                    );
+                  })}
                 </SelectContent>
               </Select>
             </div>
-            {selectedBatch && (
-              <div className="sm:col-span-2 rounded-md border bg-muted/40 px-3 py-2 text-xs font-mono flex justify-between">
-                <span>BATCH {selectedBatch.batch_number}</span>
-                <span>{selectedBatch.owner_type === "government" ? "GOVT" : "PRIVATE"}</span>
-                <span>REMAINING {qtl(selectedBatch.remaining_qtl, 3)}</span>
-              </div>
-            )}
-            <div className="space-y-2"><Label>Paddy Used (qtl)</Label><Input type="number" step="0.001" value={form.paddy_used} onChange={(e)=>setForm({...form, paddy_used: e.target.value})} required/></div>
+            {selectedBatch && (() => {
+              return (
+                <div className="sm:col-span-2 rounded-md border bg-muted/40 px-3 py-2 text-xs font-mono flex flex-wrap justify-between gap-2">
+                  <span>BATCH {selectedBatch.batch_number}</span>
+                  <span>{selectedBatch.owner_type === "government" ? "GOVT" : "PRIVATE"}</span>
+                  <span>ISSUED {qtl(issuedSelected)} QTL</span>
+                  <span>REMAINING {qtl(selectedBatch.remaining_qtl)} QTL</span>
+                </div>
+              );
+            })()}
+            <div className="space-y-2"><Label>Paddy Used (qtl) - Max: {selectedBatch ? qtl(usableMax) : "—"}</Label><Input type="number" step="0.001" value={form.paddy_used} onChange={(e)=>setForm({...form, paddy_used: e.target.value})} max={usableMax} required/></div>
             <div className="space-y-2 sm:col-span-2"><Label>Notes</Label><Textarea value={form.notes} onChange={(e)=>setForm({...form, notes: e.target.value})}/></div>
             <div className="sm:col-span-2"><Button type="submit" size="lg" className="w-full" disabled={create.isPending}>{create.isPending ? "Saving..." : "Issue Paddy to Production"}</Button></div>
           </form>
@@ -105,9 +137,9 @@ function Production() {
               {(runs ?? []).map((r: any) => (
                 <TableRow key={r.id}>
                   <TableCell className="text-xs"><div className="font-mono text-primary">{r.paddy_batches?.batch_number}</div><div className="text-muted-foreground">{fmtDate(r.run_date)}</div></TableCell>
-                  <TableCell className="text-right font-mono tabular-nums text-xs">{(+r.paddy_used_qtl).toFixed(2)}</TableCell>
-                  <TableCell className="text-right font-mono tabular-nums text-xs">{(+r.rice_qtl).toFixed(2)}</TableCell>
-                  <TableCell className="text-right font-mono tabular-nums text-xs">{r.recovery_pct ? (+r.recovery_pct).toFixed(1) : "—"}</TableCell>
+                  <TableCell className="text-right font-mono tabular-nums text-xs">{qtl(r.paddy_used_qtl)}</TableCell>
+                  <TableCell className="text-right font-mono tabular-nums text-xs">{qtl(r.rice_qtl)}</TableCell>
+                  <TableCell className="text-right font-mono tabular-nums text-xs">{r.recovery_pct ? pct(r.recovery_pct, 1) : "—"}</TableCell>
                 </TableRow>
               ))}
               {(!runs || runs.length === 0) && <TableRow><TableCell colSpan={4} className="text-center text-sm text-muted-foreground">No runs yet</TableCell></TableRow>}

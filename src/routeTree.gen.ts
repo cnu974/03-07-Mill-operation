@@ -17,11 +17,12 @@ import { Route as AuthenticatedTransactionsRouteImport } from './routes/_authent
 import { Route as AuthenticatedSuppliersRouteImport } from './routes/_authenticated/suppliers'
 import { Route as AuthenticatedSupplierPaymentsRouteImport } from './routes/_authenticated/supplier-payments'
 import { Route as AuthenticatedSalesRouteImport } from './routes/_authenticated/sales'
-import { Route as AuthenticatedReportsRouteImport } from './routes/_authenticated/reports'
 import { Route as AuthenticatedProductionOutputRouteImport } from './routes/_authenticated/production-output'
 import { Route as AuthenticatedProductionRouteImport } from './routes/_authenticated/production'
 import { Route as AuthenticatedProcurementRouteImport } from './routes/_authenticated/procurement'
 import { Route as AuthenticatedPendingAmountsRouteImport } from './routes/_authenticated/pending-amounts'
+import { Route as AuthenticatedPartiesRouteImport } from './routes/_authenticated/parties'
+import { Route as AuthenticatedLoansRouteImport } from './routes/_authenticated/loans'
 import { Route as AuthenticatedInventoryRouteImport } from './routes/_authenticated/inventory'
 import { Route as AuthenticatedIntakeRouteImport } from './routes/_authenticated/intake'
 import { Route as AuthenticatedGovtObligationsRouteImport } from './routes/_authenticated/govt-obligations'
@@ -32,6 +33,7 @@ import { Route as AuthenticatedCollectionsRouteImport } from './routes/_authenti
 import { Route as AuthenticatedCashbookRouteImport } from './routes/_authenticated/cashbook'
 import { Route as AuthenticatedBankbookRouteImport } from './routes/_authenticated/bankbook'
 import { Route as AuthenticatedAccountantBatchesRouteImport } from './routes/_authenticated/accountant-batches'
+import { Route as AuthenticatedReportsIndexRouteImport } from './routes/_authenticated/reports/index'
 import { Route as AuthenticatedBatchesIndexRouteImport } from './routes/_authenticated/batches.index'
 import { Route as AuthenticatedStockProductRouteImport } from './routes/_authenticated/stock.$product'
 import { Route as AuthenticatedSaleSaleIdRouteImport } from './routes/_authenticated/sale.$saleId'
@@ -79,11 +81,6 @@ const AuthenticatedSalesRoute = AuthenticatedSalesRouteImport.update({
   path: '/sales',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
-const AuthenticatedReportsRoute = AuthenticatedReportsRouteImport.update({
-  id: '/reports',
-  path: '/reports',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
 const AuthenticatedProductionOutputRoute =
   AuthenticatedProductionOutputRouteImport.update({
     id: '/production-output',
@@ -107,6 +104,16 @@ const AuthenticatedPendingAmountsRoute =
     path: '/pending-amounts',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedPartiesRoute = AuthenticatedPartiesRouteImport.update({
+  id: '/parties',
+  path: '/parties',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedLoansRoute = AuthenticatedLoansRouteImport.update({
+  id: '/loans',
+  path: '/loans',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedInventoryRoute = AuthenticatedInventoryRouteImport.update({
   id: '/inventory',
   path: '/inventory',
@@ -160,6 +167,12 @@ const AuthenticatedAccountantBatchesRoute =
     path: '/accountant-batches',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedReportsIndexRoute =
+  AuthenticatedReportsIndexRouteImport.update({
+    id: '/reports/',
+    path: '/reports/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedBatchesIndexRoute =
   AuthenticatedBatchesIndexRouteImport.update({
     id: '/batches/',
@@ -203,11 +216,12 @@ export interface FileRoutesByFullPath {
   '/govt-obligations': typeof AuthenticatedGovtObligationsRoute
   '/intake': typeof AuthenticatedIntakeRoute
   '/inventory': typeof AuthenticatedInventoryRoute
+  '/loans': typeof AuthenticatedLoansRoute
+  '/parties': typeof AuthenticatedPartiesRoute
   '/pending-amounts': typeof AuthenticatedPendingAmountsRoute
   '/procurement': typeof AuthenticatedProcurementRoute
   '/production': typeof AuthenticatedProductionRoute
   '/production-output': typeof AuthenticatedProductionOutputRoute
-  '/reports': typeof AuthenticatedReportsRoute
   '/sales': typeof AuthenticatedSalesRoute
   '/supplier-payments': typeof AuthenticatedSupplierPaymentsRoute
   '/suppliers': typeof AuthenticatedSuppliersRoute
@@ -218,6 +232,7 @@ export interface FileRoutesByFullPath {
   '/sale/$saleId': typeof AuthenticatedSaleSaleIdRoute
   '/stock/$product': typeof AuthenticatedStockProductRoute
   '/batches/': typeof AuthenticatedBatchesIndexRoute
+  '/reports/': typeof AuthenticatedReportsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -232,11 +247,12 @@ export interface FileRoutesByTo {
   '/govt-obligations': typeof AuthenticatedGovtObligationsRoute
   '/intake': typeof AuthenticatedIntakeRoute
   '/inventory': typeof AuthenticatedInventoryRoute
+  '/loans': typeof AuthenticatedLoansRoute
+  '/parties': typeof AuthenticatedPartiesRoute
   '/pending-amounts': typeof AuthenticatedPendingAmountsRoute
   '/procurement': typeof AuthenticatedProcurementRoute
   '/production': typeof AuthenticatedProductionRoute
   '/production-output': typeof AuthenticatedProductionOutputRoute
-  '/reports': typeof AuthenticatedReportsRoute
   '/sales': typeof AuthenticatedSalesRoute
   '/supplier-payments': typeof AuthenticatedSupplierPaymentsRoute
   '/suppliers': typeof AuthenticatedSuppliersRoute
@@ -247,6 +263,7 @@ export interface FileRoutesByTo {
   '/sale/$saleId': typeof AuthenticatedSaleSaleIdRoute
   '/stock/$product': typeof AuthenticatedStockProductRoute
   '/batches': typeof AuthenticatedBatchesIndexRoute
+  '/reports': typeof AuthenticatedReportsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -263,11 +280,12 @@ export interface FileRoutesById {
   '/_authenticated/govt-obligations': typeof AuthenticatedGovtObligationsRoute
   '/_authenticated/intake': typeof AuthenticatedIntakeRoute
   '/_authenticated/inventory': typeof AuthenticatedInventoryRoute
+  '/_authenticated/loans': typeof AuthenticatedLoansRoute
+  '/_authenticated/parties': typeof AuthenticatedPartiesRoute
   '/_authenticated/pending-amounts': typeof AuthenticatedPendingAmountsRoute
   '/_authenticated/procurement': typeof AuthenticatedProcurementRoute
   '/_authenticated/production': typeof AuthenticatedProductionRoute
   '/_authenticated/production-output': typeof AuthenticatedProductionOutputRoute
-  '/_authenticated/reports': typeof AuthenticatedReportsRoute
   '/_authenticated/sales': typeof AuthenticatedSalesRoute
   '/_authenticated/supplier-payments': typeof AuthenticatedSupplierPaymentsRoute
   '/_authenticated/suppliers': typeof AuthenticatedSuppliersRoute
@@ -278,6 +296,7 @@ export interface FileRoutesById {
   '/_authenticated/sale/$saleId': typeof AuthenticatedSaleSaleIdRoute
   '/_authenticated/stock/$product': typeof AuthenticatedStockProductRoute
   '/_authenticated/batches/': typeof AuthenticatedBatchesIndexRoute
+  '/_authenticated/reports/': typeof AuthenticatedReportsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -294,11 +313,12 @@ export interface FileRouteTypes {
     | '/govt-obligations'
     | '/intake'
     | '/inventory'
+    | '/loans'
+    | '/parties'
     | '/pending-amounts'
     | '/procurement'
     | '/production'
     | '/production-output'
-    | '/reports'
     | '/sales'
     | '/supplier-payments'
     | '/suppliers'
@@ -309,6 +329,7 @@ export interface FileRouteTypes {
     | '/sale/$saleId'
     | '/stock/$product'
     | '/batches/'
+    | '/reports/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -323,11 +344,12 @@ export interface FileRouteTypes {
     | '/govt-obligations'
     | '/intake'
     | '/inventory'
+    | '/loans'
+    | '/parties'
     | '/pending-amounts'
     | '/procurement'
     | '/production'
     | '/production-output'
-    | '/reports'
     | '/sales'
     | '/supplier-payments'
     | '/suppliers'
@@ -338,6 +360,7 @@ export interface FileRouteTypes {
     | '/sale/$saleId'
     | '/stock/$product'
     | '/batches'
+    | '/reports'
   id:
     | '__root__'
     | '/'
@@ -353,11 +376,12 @@ export interface FileRouteTypes {
     | '/_authenticated/govt-obligations'
     | '/_authenticated/intake'
     | '/_authenticated/inventory'
+    | '/_authenticated/loans'
+    | '/_authenticated/parties'
     | '/_authenticated/pending-amounts'
     | '/_authenticated/procurement'
     | '/_authenticated/production'
     | '/_authenticated/production-output'
-    | '/_authenticated/reports'
     | '/_authenticated/sales'
     | '/_authenticated/supplier-payments'
     | '/_authenticated/suppliers'
@@ -368,6 +392,7 @@ export interface FileRouteTypes {
     | '/_authenticated/sale/$saleId'
     | '/_authenticated/stock/$product'
     | '/_authenticated/batches/'
+    | '/_authenticated/reports/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -434,13 +459,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSalesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
-    '/_authenticated/reports': {
-      id: '/_authenticated/reports'
-      path: '/reports'
-      fullPath: '/reports'
-      preLoaderRoute: typeof AuthenticatedReportsRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
     '/_authenticated/production-output': {
       id: '/_authenticated/production-output'
       path: '/production-output'
@@ -467,6 +485,20 @@ declare module '@tanstack/react-router' {
       path: '/pending-amounts'
       fullPath: '/pending-amounts'
       preLoaderRoute: typeof AuthenticatedPendingAmountsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/parties': {
+      id: '/_authenticated/parties'
+      path: '/parties'
+      fullPath: '/parties'
+      preLoaderRoute: typeof AuthenticatedPartiesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/loans': {
+      id: '/_authenticated/loans'
+      path: '/loans'
+      fullPath: '/loans'
+      preLoaderRoute: typeof AuthenticatedLoansRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/inventory': {
@@ -539,6 +571,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAccountantBatchesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/reports/': {
+      id: '/_authenticated/reports/'
+      path: '/reports'
+      fullPath: '/reports/'
+      preLoaderRoute: typeof AuthenticatedReportsIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/batches/': {
       id: '/_authenticated/batches/'
       path: '/batches'
@@ -588,11 +627,12 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedGovtObligationsRoute: typeof AuthenticatedGovtObligationsRoute
   AuthenticatedIntakeRoute: typeof AuthenticatedIntakeRoute
   AuthenticatedInventoryRoute: typeof AuthenticatedInventoryRoute
+  AuthenticatedLoansRoute: typeof AuthenticatedLoansRoute
+  AuthenticatedPartiesRoute: typeof AuthenticatedPartiesRoute
   AuthenticatedPendingAmountsRoute: typeof AuthenticatedPendingAmountsRoute
   AuthenticatedProcurementRoute: typeof AuthenticatedProcurementRoute
   AuthenticatedProductionRoute: typeof AuthenticatedProductionRoute
   AuthenticatedProductionOutputRoute: typeof AuthenticatedProductionOutputRoute
-  AuthenticatedReportsRoute: typeof AuthenticatedReportsRoute
   AuthenticatedSalesRoute: typeof AuthenticatedSalesRoute
   AuthenticatedSupplierPaymentsRoute: typeof AuthenticatedSupplierPaymentsRoute
   AuthenticatedSuppliersRoute: typeof AuthenticatedSuppliersRoute
@@ -603,6 +643,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSaleSaleIdRoute: typeof AuthenticatedSaleSaleIdRoute
   AuthenticatedStockProductRoute: typeof AuthenticatedStockProductRoute
   AuthenticatedBatchesIndexRoute: typeof AuthenticatedBatchesIndexRoute
+  AuthenticatedReportsIndexRoute: typeof AuthenticatedReportsIndexRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -616,11 +657,12 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedGovtObligationsRoute: AuthenticatedGovtObligationsRoute,
   AuthenticatedIntakeRoute: AuthenticatedIntakeRoute,
   AuthenticatedInventoryRoute: AuthenticatedInventoryRoute,
+  AuthenticatedLoansRoute: AuthenticatedLoansRoute,
+  AuthenticatedPartiesRoute: AuthenticatedPartiesRoute,
   AuthenticatedPendingAmountsRoute: AuthenticatedPendingAmountsRoute,
   AuthenticatedProcurementRoute: AuthenticatedProcurementRoute,
   AuthenticatedProductionRoute: AuthenticatedProductionRoute,
   AuthenticatedProductionOutputRoute: AuthenticatedProductionOutputRoute,
-  AuthenticatedReportsRoute: AuthenticatedReportsRoute,
   AuthenticatedSalesRoute: AuthenticatedSalesRoute,
   AuthenticatedSupplierPaymentsRoute: AuthenticatedSupplierPaymentsRoute,
   AuthenticatedSuppliersRoute: AuthenticatedSuppliersRoute,
@@ -631,6 +673,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSaleSaleIdRoute: AuthenticatedSaleSaleIdRoute,
   AuthenticatedStockProductRoute: AuthenticatedStockProductRoute,
   AuthenticatedBatchesIndexRoute: AuthenticatedBatchesIndexRoute,
+  AuthenticatedReportsIndexRoute: AuthenticatedReportsIndexRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =

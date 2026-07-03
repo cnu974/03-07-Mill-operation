@@ -142,6 +142,16 @@
   html, body { background-color: var(--color-background); color: var(--color-foreground); font-family: var(--font-display); }
   .font-mono, code, kbd, .tabular-nums { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   h1,h2,h3,h4 { letter-spacing: -0.01em; }
+
+  input[type=number] {
+    -moz-appearance: textfield;
+  }
+
+  input[type=number]::-webkit-outer-spin-button,
+  input[type=number]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
 }
 
 @utility stat-card {

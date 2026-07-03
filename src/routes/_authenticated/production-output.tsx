@@ -12,6 +12,9 @@ import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { qtl, fmtDate, pct } from "@/lib/format";
 import { ChevronRight } from "lucide-react";
+import { sortByKey, SortDirection, paginate } from "@/lib/table-utils";
+import { TableSortHeader } from "@/components/table-sort-header";
+import { PaginationControls } from "@/components/pagination-controls";
 
 export const Route = createFileRoute("/_authenticated/production-output")({
   head: () => ({ meta: [{ title: "Production Output — Rice Mill Ops" }] }),
@@ -33,6 +36,10 @@ type RunRow = {
 
 function Page() {
   const qc = useQueryClient();
+  const [sortKey, setSortKey] = useState<string | null>(null);
+  const [sortDirection, setSortDirection] = useState<SortDirection>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  
   const { data: runs } = useQuery({
     queryKey: ["runs-all"],
     queryFn: async () =>
@@ -45,6 +52,28 @@ function Page() {
 
   const pending = (runs ?? []).filter((r) => Number(r.rice_qtl) === 0 && Number(r.bran_qtl) === 0 && Number(r.broken_rice_qtl) === 0 && Number(r.husk_qtl) === 0);
   const completed = (runs ?? []).filter((r) => !pending.includes(r));
+  
+  // Sort completed runs
+  const sortedCompleted = sortByKey(completed, { key: sortKey, direction: sortDirection });
+  
+  // Paginate the results
+  const pageSize = 15;
+  const { items: pageItems, total, totalPages } = paginate(sortedCompleted, currentPage, pageSize);
+  
+  const handleSort = (newKey: string) => {
+    if (sortKey === newKey) {
+      if (sortDirection === "asc") {
+        setSortDirection("desc");
+      } else if (sortDirection === "desc") {
+        setSortDirection(null);
+        setSortKey(null);
+      }
+    } else {
+      setSortKey(newKey);
+      setSortDirection("asc");
+    }
+    setCurrentPage(1);
+  };
 
   return (
     <div className="max-w-6xl mx-auto">
@@ -63,14 +92,74 @@ function Page() {
       <Card>
         <Table>
           <TableHeader><TableRow>
-            <TableHead>Date</TableHead><TableHead>Batch</TableHead>
-            <TableHead className="text-right">Paddy</TableHead><TableHead className="text-right">Rice</TableHead>
-            <TableHead className="text-right">Bran</TableHead><TableHead className="text-right">Broken</TableHead>
-            <TableHead className="text-right">Husk</TableHead><TableHead className="text-right">Recovery</TableHead>
+            <TableHead>
+              <TableSortHeader 
+                label="Date" 
+                sortKey="run_date"
+                currentSort={{ key: sortKey, direction: sortDirection }}
+                onSort={handleSort}
+              />
+            </TableHead>
+            <TableHead>
+              <TableSortHeader 
+                label="Batch" 
+                sortKey="paddy_batches.batch_number"
+                currentSort={{ key: sortKey, direction: sortDirection }}
+                onSort={handleSort}
+              />
+            </TableHead>
+            <TableHead className="text-right">
+              <TableSortHeader 
+                label="Paddy" 
+                sortKey="paddy_used_qtl"
+                currentSort={{ key: sortKey, direction: sortDirection }}
+                onSort={handleSort}
+              />
+            </TableHead>
+            <TableHead className="text-right">
+              <TableSortHeader 
+                label="Rice" 
+                sortKey="rice_qtl"
+                currentSort={{ key: sortKey, direction: sortDirection }}
+                onSort={handleSort}
+              />
+            </TableHead>
+            <TableHead className="text-right">
+              <TableSortHeader 
+                label="Bran" 
+                sortKey="bran_qtl"
+                currentSort={{ key: sortKey, direction: sortDirection }}
+                onSort={handleSort}
+              />
+            </TableHead>
+            <TableHead className="text-right">
+              <TableSortHeader 
+                label="Broken" 
+                sortKey="broken_rice_qtl"
+                currentSort={{ key: sortKey, direction: sortDirection }}
+                onSort={handleSort}
+              />
+            </TableHead>
+            <TableHead className="text-right">
+              <TableSortHeader 
+                label="Husk" 
+                sortKey="husk_qtl"
+                currentSort={{ key: sortKey, direction: sortDirection }}
+                onSort={handleSort}
+              />
+            </TableHead>
+            <TableHead className="text-right">
+              <TableSortHeader 
+                label="Recovery" 
+                sortKey="recovery_pct"
+                currentSort={{ key: sortKey, direction: sortDirection }}
+                onSort={handleSort}
+              />
+            </TableHead>
             <TableHead></TableHead>
           </TableRow></TableHeader>
           <TableBody>
-            {completed.map((r) => (
+            {pageItems.map((r) => (
               <TableRow key={r.id} className="cursor-pointer hover:bg-muted/40" onClick={() => { if (r.batch_id) window.location.assign(`/batches/${r.batch_id}`); }}>
                 <TableCell className="text-xs">{fmtDate(r.run_date)}</TableCell>
                 <TableCell className="text-xs">
@@ -90,9 +179,18 @@ function Page() {
                 <TableCell className="text-xs text-muted-foreground">Timeline <ChevronRight className="inline h-3 w-3 opacity-50"/></TableCell>
               </TableRow>
             ))}
-            {completed.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-6 text-sm">No completed runs.</TableCell></TableRow>}
+            {pageItems.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-6 text-sm">No completed runs.</TableCell></TableRow>}
           </TableBody>
         </Table>
+        {totalPages > 1 && (
+          <PaginationControls
+            currentPage={currentPage}
+            totalPages={totalPages}
+            total={total}
+            itemsPerPage={pageSize}
+            onPageChange={setCurrentPage}
+          />
+        )}
       </Card>
     </div>
   );
@@ -100,12 +198,17 @@ function Page() {
 
 function RunEditor({ run, onSaved }: { run: RunRow; onSaved: () => void }) {
   const [f, setF] = useState({ rice: "", bran: "", broken_rice: "", husk: "" });
-  const recovery = (+f.rice || 0) / (+run.paddy_used_qtl || 1) * 100;
+  const rice = +f.rice || 0;
+  const bran = +f.bran || 0;
+  const br = +f.broken_rice || 0;
+  const husk = +f.husk || 0;
+  const totalOutput = rice + bran + br + husk;
+  const recovery = totalOutput > 0 ? totalOutput / (+run.paddy_used_qtl || 1) * 100 : 0;
 
   const save = useMutation({
     mutationFn: async () => {
-      const rice = +f.rice || 0, bran = +f.bran || 0, br = +f.broken_rice || 0, husk = +f.husk || 0;
-      if (rice + bran + br + husk <= 0) throw new Error("Enter at least one output quantity");
+      if (totalOutput <= 0) throw new Error("Enter at least one output quantity");
+      if (totalOutput > run.paddy_used_qtl) throw new Error("Total outputs cannot exceed paddy issued.");
       const { error } = await supabase.from("production_runs").update({
         rice_qtl: rice, bran_qtl: bran, broken_rice_qtl: br, husk_qtl: husk,
       }).eq("id", run.id);
@@ -131,8 +234,15 @@ function RunEditor({ run, onSaved }: { run: RunRow; onSaved: () => void }) {
         <div className="space-y-1"><Label className="text-xs">Bran (qtl)</Label><Input type="number" step="0.001" value={f.bran} onChange={(e) => setF({ ...f, bran: e.target.value })} /></div>
         <div className="space-y-1"><Label className="text-xs">Broken (qtl)</Label><Input type="number" step="0.001" value={f.broken_rice} onChange={(e) => setF({ ...f, broken_rice: e.target.value })} /></div>
         <div className="space-y-1"><Label className="text-xs">Husk (qtl)</Label><Input type="number" step="0.001" value={f.husk} onChange={(e) => setF({ ...f, husk: e.target.value })} /></div>
+        <div className="space-y-1">
+          <Label className="text-xs">Total output</Label>
+          <div className="rounded-md border border-input bg-muted/50 px-3 py-2 text-sm font-mono">{qtl(totalOutput)} / {qtl(run.paddy_used_qtl)}</div>
+        </div>
         <Button type="submit" disabled={save.isPending}>{save.isPending ? "Saving..." : `Save (${pct(recovery)} rec)`}</Button>
       </form>
+      {totalOutput > run.paddy_used_qtl && (
+        <p className="text-sm text-destructive mt-2">Total output cannot exceed paddy issued.</p>
+      )}
     </Card>
   );
 }

@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { qtl, fmtDate, inr } from "@/lib/format";
+import { qtl, fmtDate, fmtDateTime, inr } from "@/lib/format";
 
 export const Route = createFileRoute("/_authenticated/purchase/$procId")({
   component: PurchaseDetail,
@@ -53,7 +53,7 @@ function PurchaseDetail() {
           <Row k="Variety" v={(p as any).paddy_batches?.variety || "—"} />
           <Row k="Net quantity" v={<span className="font-mono tabular-nums">{qtl((p as any).paddy_batches?.net_quantity_qtl)}</span>} />
           <Row k="Recorded by" v={<span className="font-mono text-xs">{(p as any).profiles?.email || "—"}</span>} />
-          <Row k="Recorded at" v={<span className="text-xs">{new Date((p as any).created_at).toLocaleString("en-IN")}</span>} />
+          <Row k="Recorded at" v={<span className="text-xs">{fmtDateTime((p as any).created_at)}</span>} />
         </Card>
       </div>
     </div>
