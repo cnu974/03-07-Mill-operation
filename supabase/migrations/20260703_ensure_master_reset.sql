@@ -30,6 +30,8 @@ BEGIN
     public.paddy_production_issues
   RESTART IDENTITY CASCADE;
 
+  ALTER SEQUENCE public.batch_seq RESTART WITH 1;
+
   UPDATE public.inventory SET quantity_qtl = 0, updated_at = now() WHERE product IS NOT NULL;
   UPDATE public.mill_settings SET opening_balances_set = false, opening_cash = 0, opening_bank = 0, set_at = NULL, updated_at = now() WHERE id = 1;
 END $$;

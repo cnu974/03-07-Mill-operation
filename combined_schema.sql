@@ -221,6 +221,26 @@ BEGIN
 END; $$;
 CREATE TRIGGER trg_batch_inv AFTER INSERT ON public.paddy_batches FOR EACH ROW EXECUTE FUNCTION public.batch_add_inv();
 
+CREATE OR REPLACE FUNCTION public.batch_update_inv()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NEW.storage_choice <> 'direct_production' THEN
+    UPDATE public.inventory
+      SET quantity_qtl = quantity_qtl + (NEW.net_quantity_qtl - COALESCE(OLD.net_quantity_qtl, 0)),
+          updated_at = now()
+      WHERE product = 'paddy';
+  ELSE
+    IF OLD.storage_choice IS NOT NULL AND OLD.storage_choice <> 'direct_production' THEN
+      UPDATE public.inventory
+        SET quantity_qtl = quantity_qtl - COALESCE(OLD.net_quantity_qtl, 0),
+            updated_at = now()
+        WHERE product = 'paddy';
+    END IF;
+  END IF;
+  RETURN NEW;
+END; $$;
+CREATE TRIGGER trg_batch_upd AFTER UPDATE ON public.paddy_batches FOR EACH ROW EXECUTE FUNCTION public.batch_update_inv();
+
 CREATE TABLE public.production_runs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   run_date DATE NOT NULL DEFAULT CURRENT_DATE,

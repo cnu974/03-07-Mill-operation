@@ -21,8 +21,6 @@ export const Route = createFileRoute("/_authenticated/intake")({
 
 function Intake() {
   const qc = useQueryClient();
-  const activeRole = typeof window !== "undefined" ? localStorage.getItem("mill.activeRole") : null;
-  const showAmountRate = activeRole === "owner";
   const [form, setForm] = useState({
     intake_date: new Date().toISOString().slice(0,10),
     truck_number: "",
@@ -45,8 +43,6 @@ function Intake() {
     number_of_bags: "",
     tare: "0",
     deduction: "0",
-    rate: "",
-    amount: "",
     remarks: "",
   });
 
@@ -80,7 +76,7 @@ function Intake() {
 
   const net = (+form.gross || 0);
   const pendingNet = pendingComplete ? Math.max(0, (+pendingComplete.gross_weight_qtl || 0) - (+completeForm.tare || 0) - (+completeForm.deduction || 0)) : 0;
-  const computedAmount = pendingNet * (+completeForm.rate || 0);
+
 
   const create = useMutation({
     mutationFn: async () => {
@@ -165,7 +161,7 @@ function Intake() {
       try { qc.invalidateQueries(["pending-unloads"]); } catch (e) {}
       try { qc.invalidateQueries(["recent-intakes"]); } catch (e) {}
       setPendingComplete(null);
-      setCompleteForm({ bag_size: "", number_of_bags: "", tare: "0", deduction: "0", rate: "", amount: "", remarks: "" });
+      setCompleteForm({ bag_size: "", number_of_bags: "", tare: "0", deduction: "0", remarks: "" });
     },
     onError: (e: any) => toast.error(e.message),
   });
@@ -233,8 +229,6 @@ function Intake() {
                           number_of_bags: "",
                           tare: "0",
                           deduction: "0",
-                          rate: "",
-                          amount: "",
                           remarks: item.remarks || "",
                         });
                       }}>{isOpen ? "Hide" : "Complete"}</Button>
@@ -270,18 +264,6 @@ function Intake() {
                             <Label>Net Quantity</Label>
                             <div className="h-10 rounded-md border bg-muted px-3 flex items-center font-mono tabular-nums">{qtl(pendingNet)}</div>
                           </div>
-                          {showAmountRate && (
-                            <>
-                              <div className="space-y-2">
-                                <Label>Rate (₹/qtl)</Label>
-                                <Input type="number" step="0.01" value={completeForm.rate} onChange={(e) => setCompleteForm({ ...completeForm, rate: e.target.value, amount: "" })} />
-                              </div>
-                              <div className="space-y-2 sm:col-span-2">
-                                <Label>Amount (₹)</Label>
-                                <Input type="number" step="0.01" value={completeForm.amount === "" ? (computedAmount ? fmtAmount(computedAmount, 2) : "") : completeForm.amount} onChange={(e) => setCompleteForm({ ...completeForm, amount: e.target.value })} />
-                              </div>
-                            </>
-                          )}
                           <div className="space-y-2 sm:col-span-2"><Label>Remarks</Label><Textarea value={completeForm.remarks} onChange={(e) => setCompleteForm({ ...completeForm, remarks: e.target.value })} /></div>
                         </div>
                         <div className="flex flex-wrap gap-2 mt-4">
